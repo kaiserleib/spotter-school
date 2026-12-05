@@ -38,13 +38,13 @@ export function parseNotes(src: string): number[] {
   });
 }
 
-export const DRUMS = { k: 0, s: 1, h: 2, o: 3, c: 4, t: 5 } as const;
+export const DRUMS = { k: 0, s: 1, h: 2, o: 3, c: 4, t: 5, w: 6, W: 7 } as const;
 export type DrumKey = keyof typeof DRUMS;
 export type DrumCode = (typeof DRUMS)[DrumKey];
 
 /**
  * Parses a drum step string: `k` kick, `s` snare, `h` closed hat, `o` open
- * hat, `c` crash, `t` tom, `.` rest.
+ * hat, `c` crash, `t` tom, `w` a breath of wind, `W` a long wind swell, `.` rest.
  */
 export function parseDrums(src: string): number[] {
   return tokens(src).map((t) => {
