@@ -597,6 +597,19 @@ describe('the director: the whole shot', () => {
   });
 });
 
+describe('the director: skipping a line', () => {
+  it('next ends the wait for a line Mirage is saying, and the question comes', () => {
+    const run = setup({ lessonId: 'u1-test' });
+    run.g.step(DT);
+    expect(run.w.shot.phase).toBe('idle');
+    run.w.input.cmd = 'next';
+    run.g.step(DT);
+    run.g.step(DT);
+    expect(run.w.shot.phase).toBe('ask');
+    expect(run.w.run.time).toBeLessThan(READ_PAUSE);
+  });
+});
+
 describe('the director: Cold Bore', () => {
   const plan = [id('elev:300'), id('clock:4'), id('mill:ipsc:1')];
 

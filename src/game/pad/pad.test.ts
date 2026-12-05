@@ -210,12 +210,13 @@ describe('cmdAt', () => {
     expect(cmdAt(w, 120, 230)).toBeNull();
   });
 
-  it('before the first question a tap below the scope is next', () => {
+  it('between questions a tap below the scope is next: it skips the line being said', () => {
     const w = world();
     expect(cmdAt(w, 120, 320)).toBe('next');
     expect(cmdAt(w, 120, SCOPE_VIEW.cy)).toBeNull();
     stageShot(w, { kind: 'dope', phase: 'idle' });
-    expect(cmdAt(w, 120, 320)).toBeNull();
+    expect(cmdAt(w, 120, 320)).toBe('next');
+    expect(cmdAt(w, 120, SCOPE_VIEW.cy)).toBeNull();
   });
 });
 

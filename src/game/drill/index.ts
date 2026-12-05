@@ -280,6 +280,11 @@ export function wholeQuestion(
     range = FAIR_FALLBACK.range;
   }
   const wind = calledWind(call, system, rng);
+  // A hold has to be laid inside the view: a weak load in a gale at distance is eased off.
+  const perUnit = Math.abs(windHold(solver, range, 1, wind.clock));
+  if (perUnit * wind.speed > GRADING.holdMax) {
+    wind.speed = Math.max(1, Math.floor(GRADING.holdMax / perUnit));
+  }
   return plateQuestion('whole', [mill.id, call.id], plate, range, wind, 'h', system);
 }
 

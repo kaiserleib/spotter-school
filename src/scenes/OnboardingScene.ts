@@ -2,7 +2,7 @@ import { playSfx, playSong } from '../audio';
 import { LOADS, rifleFromLoad, type LoadPreset } from '../content/loads';
 import { PAPER } from '../gfx/palette';
 import type { Renderer, TextOpts } from '../gfx/renderer';
-import { completeOnboarding, saveProfile } from '../meta';
+import { completeOnboarding, convertRifle, saveProfile } from '../meta';
 import type { Rifle } from '../sim/types';
 import {
   BANDS_GOLD,
@@ -40,6 +40,11 @@ const SCOPE_FIELDS = (['unit', 'plane', 'pattern'] as const).map(
   (id) => fieldById(id) as ChoiceField,
 );
 
+/** Yards or metres: chosen with the load, so the first card is in the player's units. */
+const SYSTEM_FIELD = fieldById('system') as ChoiceField;
+const CHOICES: readonly ChoiceField[] = [...SCOPE_FIELDS, SYSTEM_FIELD];
+const FPS_PER_MPS = 3.28084;
+
 const PREVIEW_X = 2;
 const PREVIEW_Y = 40;
 const ROW_H = 24;
@@ -50,12 +55,13 @@ const NOTE: TextOpts = { align: 'center', color: DIM };
 const STEP: TextOpts = { align: 'right', color: DIM, font: 'small' };
 
 /** `2710 FPS, G7 0.315`: what a preset is, beside its name. */
-function loadDetail(l: LoadPreset): string {
-  return `${l.mv} FPS, ${l.drag} ${l.bc.toFixed(3)}`;
+function loadDetail(l: LoadPreset, metric: boolean): string {
+  const mv = metric ? `${Math.round(l.mv / FPS_PER_MPS)} M/S` : `${l.mv} FPS`;
+  return `${mv}, ${l.drag} ${l.bc.toFixed(3)}`;
 }
 
 /**
- * First launch, three steps: Mirage's hello, the load, the scope. DONE writes profile 1
+ * First launch, three steps: Mirage's hello, the load (and yards or metres), the scope. DONE writes profile 1
  * and goes to the title, or to the rifle screen when the player's load is their own.
  */
 export class OnboardingScene extends MenuScene {
@@ -97,6 +103,9 @@ export class OnboardingScene extends MenuScene {
         y += ROW_PITCH;
       }
       items.push(this.button('custom', 8, y + 6, w - 16, ROW_H));
+      const units = this.button(SYSTEM_FIELD.id, 8, y + 6 + ROW_H + 26, w - 16, ROW_H);
+      units.adjustable = true;
+      items.push(units);
       items.push(this.button('back', bx, foot, bw, 24));
       focus = this.load === null ? `load-${(LOADS[0] as LoadPreset).id}` : this.loadItem();
     } else {
@@ -120,7 +129,7 @@ export class OnboardingScene extends MenuScene {
   }
 
   private cycle(id: string, dir: number): void {
-    const f = SCOPE_FIELDS.find((s) => s.id === id);
+    const f = CHOICES.find((s) => s.id === id);
     if (!f) return;
     sfx('ui_select');
     this.draft = cycleChoice(f, this.draft, dir);
@@ -134,7 +143,7 @@ export class OnboardingScene extends MenuScene {
     // Their own load starts from the first preset's numbers, under the slot's name.
     if (!preset) rifle.name = '';
     rifle.name = profileName(rifle, 0);
-    return rifle;
+    return convertRifle(rifle, this.draft.system);
   }
 
   private finish(): void {
@@ -213,13 +222,20 @@ export class OnboardingScene extends MenuScene {
     for (const it of this.menu.items) {
       const o = { focused: this.focused(it.id), pressed: this.pressed(it.id), t: this.t };
       const picked = it.id === this.loadItem();
+      if (it.id === SYSTEM_FIELD.id) {
+        drawValueRow(r, it, SYSTEM_FIELD.label, fieldText(SYSTEM_FIELD, this.draft), o);
+        continue;
+      }
       if (it.id === 'custom') {
         drawButton(r, it, 'ENTER MY OWN', { ...o, tone: picked ? 'gold' : 'rust' });
         r.text('YOU CAN CHANGE ALL OF THIS LATER.', w / 2, it.y + it.h + 10, NOTE);
         continue;
       }
       const l = LOADS.find((p) => `load-${p.id}` === it.id);
-      if (l) drawValueRow(r, it, l.name, loadDetail(l), { ...o, tone: picked ? 'gold' : 'dusk' });
+      if (l) {
+        const detail = loadDetail(l, this.draft.system === 'metric');
+        drawValueRow(r, it, l.name, detail, { ...o, tone: picked ? 'gold' : 'dusk' });
+      }
     }
   }
 

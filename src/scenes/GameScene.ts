@@ -46,6 +46,12 @@ const NUDGES: Readonly<Record<string, readonly [number, number]>> = {
 export class GameScene implements Scene {
   /** The lesson in progress, also while an overlay is on top of it (dev hooks, lifecycle). */
   static current: GameScene | null = null;
+  /**
+   * Dev tools put a bot on the controls with this (`__game.drive`): called before every
+   * tick in place of the player's presses, to write `world.input` the way a sim bot does.
+   * It outlives the scene, so a retry is driven too.
+   */
+  static driver: ((w: World) => void) | null = null;
   private game: Game | null = null;
   private data: GameSceneData = {};
   private detachAudio: (() => void) | null = null;
@@ -259,6 +265,7 @@ export class GameScene implements Scene {
     inp.cmd = this.shift();
     inp.dragX = this.dragX;
     inp.dragY = this.dragY;
+    if (GameScene.driver && !this.recorded) GameScene.driver(game.world);
     this.dragX = 0;
     this.dragY = 0;
     if (input.consumePause()) this.pauseWanted = true;

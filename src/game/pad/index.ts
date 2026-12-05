@@ -208,9 +208,8 @@ export function cmdAt(w: World, x: number, y: number): Cmd | null {
   if (!belowScope(y)) return null;
   // A miss is read, then waved on from anywhere; the shot module holds it to its minimum.
   if (shot.phase === 'feedback' && shot.grade !== null && !shot.grade.right) return 'next';
-  // Before the first question there is nothing to answer, and a press skips the wait. The
-  // wave-0 director and the e2e smoke count on this until T20 and T26 land.
-  if (shot.q === null) return 'next';
+  // Between questions there is nothing to answer: a press skips the line Mirage is saying.
+  if (shot.q === null || shot.phase === 'idle') return 'next';
   return null;
 }
 

@@ -24,6 +24,11 @@ export const GRADING = {
    * its ranges are fair for the rifle (8 draws at 0.5 fall back one time in 256).
    */
   fairShareMin: 0.5,
+  /**
+   * whole: the widest wind hold asked for, mils; a stronger wind is called lighter. Inside
+   * `SCOPE_VIEW.aimLimit`, with room to see the plate's edge.
+   */
+  holdMax: 4.5,
   /** Gauge bars: the dimension that is not the tolerance, mils. */
   barLong: 1.2,
 } as const;

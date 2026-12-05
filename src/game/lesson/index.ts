@@ -581,7 +581,9 @@ function update(w: World, dt: number): void {
   if (d.reading) {
     d.readT += dt;
     d.quietT = mirageSpeaking(w) ? 0 : d.quietT + dt;
-    if (d.quietT < READ_PAUSE - EPS && d.readT < READ_MAX - EPS) return;
+    // Space, or a tap on the pad, skips the rest of the line.
+    const skip = w.input.cmd === 'next';
+    if (!skip && d.quietT < READ_PAUSE - EPS && d.readT < READ_MAX - EPS) return;
     d.reading = false;
   }
   if (d.stageLine > 0) {

@@ -19,6 +19,11 @@ export interface WorldProbe {
   xp: number;
   lives: number;
   shotPhase: string;
+  hits: number;
+  /** The kind of the question on show ('' before the first). */
+  kind: string;
+  /** What is typed on the entry line. */
+  entry: string;
 }
 
 export interface PerfRun {
@@ -99,8 +104,8 @@ export function probe(page: Page): Promise<WorldProbe | null> {
       tick: number;
       phase: string;
       run: { score: number; lives: number };
-      lesson: { shots: number; spec: { id: string; target: number } };
-      table: { phase: string };
+      lesson: { shots: number; hits: number; spec: { id: string; target: number } };
+      shot: { phase: string; step: number; entry: string; q: { kind: string } | null };
     }
     const w = (window as unknown as { __game?: { world: W | null } }).__game?.world;
     if (!w) return null;
@@ -109,11 +114,62 @@ export function probe(page: Page): Promise<WorldProbe | null> {
       phase: w.phase,
       lesson: w.lesson.spec.id,
       counted: w.lesson.shots,
+      hits: w.lesson.hits,
       target: w.lesson.spec.target,
       xp: w.run.score,
       lives: w.run.lives,
       shotPhase: w.shot.phase,
+      kind: w.shot.q?.kind ?? '',
+      entry: w.shot.entry,
     };
+  });
+}
+
+/** Waits until a question is on screen waiting for an answer. */
+export async function waitForAsk(page: Page, timeout = 15_000): Promise<void> {
+  await expect
+    .poll(async () => (await probe(page))?.shotPhase, { timeout, message: 'a question' })
+    .toBe('ask');
+}
+
+/** Taps the pad key that gives `cmd` (`d0`..`d9`, `dot`, `back`, `enter`, `card`, `zoom`, `left`, `opt0`..). */
+export async function tapKey(page: Page, cmd: string): Promise<void> {
+  const at = await page.evaluate((cmd) => {
+    const keys = (
+      window as unknown as {
+        __game: { keys(): { cmd: string; live: boolean; cssX: number; cssY: number }[] };
+      }
+    ).__game.keys();
+    const k = keys.find((k) => k.cmd === cmd);
+    return k ? { x: k.cssX, y: k.cssY, live: k.live } : null;
+  }, cmd);
+  if (!at) throw new Error(`no pad key "${cmd}"`);
+  await page.touchscreen.tap(at.x, at.y);
+}
+
+/** Types a number on the pad by touch, then ENTER. */
+export async function tapEntry(page: Page, text: string): Promise<void> {
+  for (const ch of text) {
+    await tapKey(page, ch === '.' ? 'dot' : `d${ch}`);
+    await page.waitForTimeout(60);
+  }
+  await expect.poll(async () => (await probe(page))?.entry, { message: 'the entry' }).toBe(text);
+  await tapKey(page, 'enter');
+}
+
+/** The come-up the question on screen wants, as the pad takes it in the scope's unit. */
+export function elevText(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const w = (
+      window as unknown as {
+        __game: {
+          world: { shot: { truth: { elev: number } }; rifle: { scope: { unit: string } } };
+        };
+      }
+    ).__game.world;
+    const mils = w.shot.truth.elev;
+    if (w.rifle.scope.unit === 'mil') return mils.toFixed(1);
+    return (Math.round(mils / 0.29089 / 0.25) * 0.25).toFixed(2);
   });
 }
 
@@ -125,13 +181,6 @@ export function pausePoint(page: Page): Promise<Point> {
     ).__game.pause();
     return { x: p.cssX, y: p.cssY };
   });
-}
-
-/** A spot on the pad, under the scope: a tap here is a key (the wave-0 pad makes every key `next`). */
-export async function thumbPoint(page: Page): Promise<Point> {
-  const v = page.viewportSize();
-  if (!v) throw new Error('no viewport');
-  return { x: v.width / 2, y: v.height * 0.8 };
 }
 
 export function perfStats(page: Page): Promise<PerfStats> {
