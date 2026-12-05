@@ -151,26 +151,26 @@ export const HUES = ramp({
   white: '#ffffff',
 });
 
-/** Menu windows and HUD. */
+/** Menu windows and HUD, pointed at the desert ramps (docs/art-direction.md → UI). */
 export const UI = ramp({
-  windowTop: '#541388',
-  windowBottom: '#0d0221',
-  border: '#f0f4ff',
-  borderOuter: '#9d4dff',
-  borderShade: '#261447',
-  text: '#f8f8f8',
-  textDim: '#9aa6c8',
-  textGold: '#f9c80e',
-  textDebug: '#3dffb0',
-  textPink: '#ff2a9d',
-  textCyan: '#2de2e6',
-  cursor: '#f8f8f8',
-  select: '#ff2a9d',
-  barBack: '#180830',
-  barFill: '#2de2e6',
-  barHigh: '#b0f8f8',
-  barWarn: '#ff2a9d',
-  shadow: '#000000',
+  windowTop: DUSK.dark,
+  windowBottom: mix(DUSK.dark, DUSK.outline, 0.5),
+  border: GOLD.dark,
+  borderOuter: DUSK.outline,
+  borderShade: DUSK.outline,
+  text: PAPER.light,
+  textDim: PAPER.dark,
+  textGold: GOLD.light,
+  textDebug: OKAY.light,
+  textPink: RUST.hot,
+  textCyan: SKY.light,
+  cursor: PAPER.hot,
+  select: GOLD.light,
+  barBack: DUSK.outline,
+  barFill: GOLD.base,
+  barHigh: GOLD.hot,
+  barWarn: ALERT.base,
+  shadow: INK,
 });
 
 /** Every named ramp, for the gallery and the quantization test. Append new ramps here. */
