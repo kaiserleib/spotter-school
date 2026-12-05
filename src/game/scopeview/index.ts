@@ -1,17 +1,19 @@
-// STUB (T14 fills this): the view through the scope, on the hi-res layer: the range, the
-// plate, the reticle, the trace, the impact and the swinging plate. Presentation only.
-import { SCOPE_VIEW } from '../../content/grading';
-import { DUSK, SKY } from '../../gfx/palette';
+// The view through the scope: the range, the plate, the reticle, the trace and the
+// impact at full device resolution inside the scope's circle, with the pixel-art mat and
+// bezel around it. Presentation only: it reads the world and writes nothing in it.
 import type { DrawLayer } from '../../sim/world';
 import type { GameModule } from '../module';
+import { drawBezel, drawScope } from './draw';
+import { initState } from './state';
 
-const stand: DrawLayer = {
-  name: 'scope',
-  z: 0,
-  draw(_w, r) {
-    r.rect(0, 0, r.width, r.height, DUSK.dark);
-    r.circle(SCOPE_VIEW.cx, SCOPE_VIEW.cy, SCOPE_VIEW.r, SKY.dark);
-  },
+export { fixtureQuestion, fixtureShot, type FixtureOpts } from './fixtures';
+export { createLayout, imageScale, layoutScene, type SceneLayout } from './geometry';
+
+const scope: DrawLayer = { name: 'scope', z: 0, draw: drawScope };
+const bezel: DrawLayer = { name: 'bezel', z: 10, draw: drawBezel };
+
+export const scopeviewModule: GameModule = {
+  name: 'scopeview',
+  init: initState,
+  layers: [scope, bezel],
 };
-
-export const scopeviewModule: GameModule = { name: 'scopeview', layers: [stand] };
