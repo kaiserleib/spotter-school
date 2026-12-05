@@ -1,16 +1,270 @@
-// STUB (T12 fills this): the shot. Owns `world.shot`: asks a question step by step, takes
-// the typed entry, the options and the aim, flies the shot with the solver, grades it
-// (`src/content/grading.ts`) and shows the feedback. Emits `questionAsked`, `stepAsked`,
-// `entryChanged`, `stepAnswered`, `zoomChanged`, `shotFired`, `shotLanded`,
-// `questionGraded`, `questionOver`.
-import type { Question } from '../../sim/types';
-import type { World } from '../../sim/world';
+// The shot. Owns `world.shot`: asks a question step by step, takes the typed entry, the
+// options and the aim, flies the shot with the solver, grades it (grade.ts) and shows the
+// feedback. Nothing here touches memory, XP or misses: the director hears `questionGraded`.
+import { GRADING, SCOPE_VIEW } from '../../content/grading';
+import { TIMING } from '../../content/timing';
+import { clamp } from '../../engine/math';
+import { roundToClick, toMils } from '../../optics';
+import type { Cmd, Grade, Question, Shot, StepKind } from '../../sim/types';
+import { emptySaid, type System, type World } from '../../sim/world';
+import { editEntry, type EntryOpts } from '../../ui/pad';
 import type { GameModule } from '../module';
+import { abandonedGrade, gradeQuestion, impactHits, truthOf, type Impact } from './grade';
 
-/** Puts a question on screen. The director calls this while the shot is `idle`. */
-export function askQuestion(_w: World, _q: Question): void {}
+export { clockValueOf, gradeQuestion, impactHits, truthOf, type Impact } from './grade';
 
-/** Drops the question in progress without grading it (the Match's par clock ran out). */
-export function abandonQuestion(_w: World): void {}
+// Typing rules per step (docs/design.md → "Controls"); shared so a key press allocates nothing.
+const RANGE_ENTRY: EntryOpts = { decimals: 0, maxLen: 4 };
+const ANGLE_ENTRY: Readonly<Record<'mil' | 'moa', EntryOpts>> = {
+  mil: { decimals: 1, maxLen: 5 },
+  moa: { decimals: 2, maxLen: 5 },
+};
 
-export const shotModule: GameModule = { name: 'shot' };
+// Scratch for the landing, so a flight allocates only its grade.
+const impact: Impact = { x: 0, y: 0 };
+
+function isTyped(step: StepKind): boolean {
+  return step === 'elev' || step === 'windTyped' || step === 'reading' || step === 'range';
+}
+
+function optionIndex(cmd: Cmd): number {
+  return cmd === 'opt0' ? 0 : cmd === 'opt1' ? 1 : cmd === 'opt2' ? 2 : cmd === 'opt3' ? 3 : -1;
+}
+
+function clampAim(s: Shot): void {
+  const limit = SCOPE_VIEW.aimLimit / s.zoom;
+  s.aimX = clamp(s.aimX, -limit, limit);
+  s.aimY = clamp(s.aimY, -limit, limit);
+}
+
+function setPhase(s: Shot, phase: Shot['phase']): void {
+  s.phase = phase;
+  s.phaseT = 0;
+}
+
+/** Puts a question on screen. The director calls this while the shot is `idle`; ignored otherwise. */
+export function askQuestion(w: World, q: Question): void {
+  const s = w.shot;
+  if (s.phase !== 'idle') return;
+  s.q = q;
+  s.truth = truthOf(q, w.solver, w.rifle);
+  s.step = 0;
+  s.entry = '';
+  s.side = 1;
+  s.said = emptySaid();
+  s.zoom = q.zoom;
+  s.dialed = 0;
+  s.tof = 0;
+  s.aimX = w.rng.range(-SCOPE_VIEW.startOff, SCOPE_VIEW.startOff);
+  s.aimY = w.rng.range(-SCOPE_VIEW.startOff, SCOPE_VIEW.startOff);
+  clampAim(s);
+  setPhase(s, 'ask');
+  w.events.emit('questionAsked', { kind: q.kind, items: q.items });
+  w.events.emit('zoomChanged', { zoom: s.zoom });
+  w.events.emit('stepAsked', { step: q.steps[0] as StepKind, index: 0 });
+}
+
+/**
+ * Drops the question in progress (the Match's par clock ran out): it is graded wrong with
+ * cause `time`, nothing is flown, and it goes through feedback like any wrong answer.
+ * Only while a step is waiting for an answer.
+ */
+export function abandonQuestion(w: World): void {
+  const s = w.shot;
+  if (s.phase !== 'ask' || !s.q) return;
+  showGrade(w, s.q, abandonedGrade(s.q, s.truth, s.said));
+}
+
+function showGrade(w: World, q: Question, g: Grade): void {
+  const s = w.shot;
+  s.grade = g;
+  setPhase(s, 'feedback');
+  w.events.emit('questionGraded', {
+    kind: q.kind,
+    right: g.right,
+    cause: g.cause,
+    items: g.items,
+    flown: g.flown,
+  });
+  // A flown shot has already been heard landing.
+  if (!g.flown) w.events.emit('sfx', { id: g.right ? 'right' : 'wrong' });
+}
+
+function fire(w: World, q: Question): void {
+  const s = w.shot;
+  const unit = w.rifle.scope.unit;
+  // One solver lookup per shot (`at` allocates), two for a whole shot.
+  if (q.kind === 'dope') s.dialed = s.said.elev;
+  else if (q.kind === 'whole') s.dialed = roundToClick(w.solver.at(s.said.range).elev, unit);
+  else s.dialed = s.truth.elev;
+  s.tof = clamp(w.solver.at(q.range).tof, TIMING.flightMin, TIMING.flightMax);
+  if (q.steps.indexOf('windHold') < 0) {
+    // A typed hold is laid on the plate for the flight, so the view shows what was said.
+    s.aimX = Number.isNaN(s.said.wind) ? 0 : s.said.wind;
+    s.aimY = 0;
+    clampAim(s);
+  }
+  setPhase(s, 'flight');
+  w.events.emit('shotFired', { tof: s.tof, range: q.range });
+  w.events.emit('sfx', { id: 'shot' });
+  w.events.emit('sfx', { id: 'flight' });
+}
+
+function land(w: World, q: Question): void {
+  const s = w.shot;
+  // The hold is what was said, not the aim: a typed hold beyond the view's limit still counts.
+  const holdX = Number.isNaN(s.said.wind) ? 0 : s.said.wind;
+  impact.x = holdX - s.truth.wind;
+  impact.y = s.aimY + s.dialed - s.truth.elev;
+  const hit = impactHits(q, impact.x, impact.y);
+  w.events.emit('shotLanded', { hit, x: impact.x, y: impact.y, range: q.range });
+  if (hit) {
+    const perUnit = w.rifle.system === 'imperial' ? TIMING.soundPerYard : TIMING.soundPerMetre;
+    w.events.emit('sfx', { id: 'steel', delay: Math.min(q.range * perUnit, TIMING.soundMax) });
+  } else {
+    w.events.emit('sfx', { id: 'dirt' });
+  }
+  showGrade(w, q, gradeQuestion(q, s.truth, s.said, impact, w.rifle));
+}
+
+/** Every step is answered: grade it, or fly it and grade the impact. */
+function finish(w: World, q: Question): void {
+  if (q.kind === 'read' || q.kind === 'mill' || q.kind === 'clock') {
+    showGrade(w, q, gradeQuestion(q, w.shot.truth, w.shot.said, null, w.rifle));
+  } else {
+    fire(w, q);
+  }
+}
+
+/**
+ * Records a step's answer and moves on; `last` ends the question whatever steps remain.
+ * `shot.step` stays on the last step answered, so `q.steps[shot.step]` is always a step.
+ */
+function answer(w: World, q: Question, step: StepKind, value: number, last = false): void {
+  const s = w.shot;
+  w.events.emit('sfx', { id: 'key_enter' });
+  w.events.emit('stepAnswered', { step, value });
+  if (last || s.step + 1 >= q.steps.length) {
+    finish(w, q);
+    return;
+  }
+  s.step++;
+  s.entry = '';
+  w.events.emit('stepAsked', { step: q.steps[s.step] as StepKind, index: s.step });
+}
+
+function entryChanged(w: World, sfx: string): void {
+  const s = w.shot;
+  w.events.emit('entryChanged', { text: s.entry, side: s.side });
+  w.events.emit('sfx', { id: sfx });
+}
+
+function typedStep(w: World, q: Question, step: StepKind, cmd: Cmd): void {
+  const s = w.shot;
+  const unit = w.rifle.scope.unit;
+  if (cmd === 'enter') {
+    if (s.entry === '') return;
+    const typed = Number(s.entry);
+    if (!Number.isFinite(typed)) return;
+    let value = typed;
+    if (step === 'range') s.said.range = value;
+    else if (step === 'elev') s.said.elev = value = toMils(typed, unit);
+    else if (step === 'reading') s.said.reading = value = toMils(typed, unit);
+    // `+ 0`: a zero hold to the left is 0, not -0.
+    else s.said.wind = value = s.side * toMils(typed, unit) + 0;
+    answer(w, q, step, value);
+    return;
+  }
+  if (cmd === 'left' || cmd === 'right') {
+    const side = cmd === 'left' ? -1 : 1;
+    if (step !== 'windTyped' || side === s.side) return;
+    s.side = side;
+    entryChanged(w, 'key');
+    return;
+  }
+  const next = editEntry(s.entry, cmd, step === 'range' ? RANGE_ENTRY : ANGLE_ENTRY[unit]);
+  if (next === s.entry) return;
+  s.entry = next;
+  entryChanged(w, cmd === 'back' ? 'key_back' : 'key');
+}
+
+function choiceStep(w: World, q: Question, step: StepKind, cmd: Cmd): void {
+  const s = w.shot;
+  const opt = optionIndex(cmd);
+  if (opt < 0) return;
+  if (step === 'clockValue') {
+    s.said.clockValue = opt;
+    if (opt !== 0) {
+      answer(w, q, step, opt);
+      return;
+    }
+    // NONE has no side to ask for. If that is true the hold is "none" too; if it isn't,
+    // the hold stays unanswered and the question is wrong on its value.
+    if (s.truth.clockValue === 0) s.said.clockHold = 0;
+    answer(w, q, step, opt, true);
+  } else if (opt <= 1) {
+    s.said.clockHold = opt === 0 ? -1 : 1;
+    answer(w, q, step, opt);
+  }
+}
+
+function ask(w: World, q: Question): void {
+  const s = w.shot;
+  const input = w.input;
+  if (input.dragX !== 0 || input.dragY !== 0) {
+    // The scene follows the finger, so the aim goes the other way; screen y is down.
+    const px = SCOPE_VIEW.pxPerMil * s.zoom;
+    s.aimX -= input.dragX / px;
+    s.aimY += input.dragY / px;
+    clampAim(s);
+  }
+  const cmd = input.cmd;
+  if (cmd === null) return;
+  if (cmd === 'zoom') {
+    s.zoom = s.zoom === 1 ? 2 : 1;
+    clampAim(s);
+    w.events.emit('zoomChanged', { zoom: s.zoom });
+    w.events.emit('sfx', { id: 'zoom' });
+    return;
+  }
+  const step = q.steps[s.step] as StepKind;
+  if (isTyped(step)) typedStep(w, q, step, cmd);
+  else if (step === 'windHold') {
+    if (cmd !== 'enter') return;
+    s.said.wind = s.aimX;
+    answer(w, q, step, s.aimX);
+  } else choiceStep(w, q, step, cmd);
+}
+
+function feedback(w: World): void {
+  const s = w.shot;
+  const right = s.grade !== null && s.grade.right;
+  if (right) {
+    if (s.phaseT < TIMING.feedbackRight - GRADING.eps) return;
+  } else if (s.phaseT < TIMING.feedbackWrongMax - GRADING.eps) {
+    const cmd = w.input.cmd;
+    if (cmd !== 'next' && cmd !== 'enter') return;
+    if (s.phaseT < TIMING.feedbackWrongMin - GRADING.eps) return;
+  }
+  // `q` stays for drawing until the next question is asked.
+  s.count++;
+  setPhase(s, 'idle');
+  w.events.emit('questionOver', { right });
+}
+
+const shotSystem: System = {
+  name: 'shot',
+  update(w, dt) {
+    if (w.phase !== 'play') return;
+    const s = w.shot;
+    const q = s.q;
+    if (s.phase === 'idle' || q === null) return;
+    s.phaseT += dt;
+    if (s.phase === 'ask') ask(w, q);
+    else if (s.phase === 'flight') {
+      if (s.phaseT >= s.tof - GRADING.eps) land(w, q);
+    } else feedback(w);
+  },
+};
+
+export const shotModule: GameModule = { name: 'shot', systems: [shotSystem] };
