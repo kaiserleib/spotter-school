@@ -51,7 +51,7 @@ None. No contract file and nothing outside **Owns** was edited (`src/art/index.t
 
 **Where the art falls short of the brief.** He is drawn in near side view facing left, not a true three-quarter from the front-left: only the far foreleg behind the near one hints at depth. "Lying" is a tortoise's ordinary posture, belly on the ground. The hat reads as a brimmed sun hat; whether it says "boonie" is a matter of taste. If the user wants more character, the shapes in `paintMirage` are the place to change it.
 
-**Lines** (`src/content/mirage.ts`). 55 lines in `MIRAGE_LINES`, 29 correction templates, 11 intros.
+**Lines** (`src/content/mirage.ts`). 59 lines in `MIRAGE_LINES`, 29 correction templates plus 3 for flown range misses, 11 intros.
 
 - `MIRAGE_LINE_WIDTH = 30`, `MIRAGE_MAX_ROWS = 2`, `fillLine(text, vars)` and `wrapLine(text, width?)` (ported from the sibling's `vig.ts`) are exported for T16.
 - `STRING_INTROS[unit]`, with index 0 for Cold Bore (the same as `LessonSpec.unit`). Every intro is one row (30 characters at most).
