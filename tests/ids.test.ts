@@ -20,17 +20,7 @@ const BUILDING = true;
 
 // Sprites drawn by one ticket and defined by another in the same wave (T09 draws these by
 // id; T05 defines them). Excused only while BUILDING: drawing code skips a missing sprite.
-const SPRITES_PENDING: readonly string[] = BUILDING
-  ? [
-      'range_hills_far',
-      'range_hills_near',
-      'range_berm',
-      'range_cactus',
-      'range_rock',
-      'range_stand',
-      'icon_lock',
-    ]
-  : [];
+const SPRITES_PENDING: readonly string[] = [];
 
 function sources(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
