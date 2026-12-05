@@ -1,0 +1,533 @@
+import { describe, expect, it } from 'vitest';
+import { CLOCK_VALUE_NAMES, SCOPE_VIEW } from '../../content/grading';
+import { DEFAULT_RIFLE } from '../../content/loads';
+import { TIMING } from '../../content/timing';
+import { formatAngle, toUnit } from '../../optics';
+import type { AngleUnit, Cmd, LessonKind, Rifle, UnitSystem } from '../../sim/types';
+import { createWorld, type World } from '../../sim/world';
+import { PAD_SIDE_CMD, type PadKey } from '../../ui/pad';
+import { stageShot, type Fixture } from './fixtures';
+import { cmdAt, cmdForKey, cmdForKeyIn, padEntry, padMode, padModule, padPressed } from './index';
+
+const rifle = (unit: AngleUnit, system: UnitSystem): Rifle => ({
+  ...DEFAULT_RIFLE,
+  system,
+  ...(system === 'metric' ? { mv: 826, sightHeight: 5, temp: 15, pressure: 1013 } : {}),
+  scope: { unit, plane: 'ffp', pattern: unit === 'mil' ? 'miltree' : 'moatree' },
+});
+
+function world(
+  kind: LessonKind = 'test',
+  unit: AngleUnit = 'mil',
+  system: UnitSystem = 'imperial',
+): World {
+  const w = createWorld({ lessonId: `u1-${kind}`, rifle: rifle(unit, system) });
+  padModule.init?.(w);
+  return w;
+}
+
+function staged(f: Fixture, kind: LessonKind = 'test'): World {
+  const w = world(kind);
+  stageShot(w, f);
+  return w;
+}
+
+const key = (w: World, cmd: Cmd): PadKey => {
+  const k = padMode(w).keys.find((q) => q.cmd === cmd);
+  if (!k) throw new Error(`no key ${cmd}`);
+  return k;
+};
+const tap = (w: World, cmd: Cmd): Cmd | null => {
+  const k = key(w, cmd);
+  return cmdAt(w, k.x + k.w / 2, k.y + k.h / 2);
+};
+const cmds = (w: World): Cmd[] => padMode(w).keys.map((k) => k.cmd);
+const disabled = (w: World): Cmd[] => [...padMode(w).disabled].sort();
+const DIGITS: Cmd[] = ['d0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9'];
+const sorted = (c: Cmd[]): Cmd[] => [...c].sort();
+const PAST = TIMING.feedbackWrongMin + 0.01;
+
+describe('the mode for each step', () => {
+  it('typed steps get the number layout with ENTER', () => {
+    for (const kind of ['dope', 'windDope', 'read', 'mill', 'call'] as const) {
+      const m = padMode(staged({ kind }));
+      expect(m.keys).toHaveLength(16);
+      expect(m.options).toBe(0);
+      expect(m.enterLabel).toBe('ENTER');
+    }
+  });
+
+  it('clockValue shows NONE, HALF, MOST, FULL', () => {
+    const w = staged({ kind: 'clock' });
+    expect(padMode(w).kind).toBe('clockValue');
+    expect(cmds(w)).toEqual(['opt0', 'opt1', 'opt2', 'opt3', 'card', 'zoom']);
+    expect(
+      padMode(w)
+        .keys.slice(0, 4)
+        .map((k) => k.label),
+    ).toEqual([...CLOCK_VALUE_NAMES]);
+  });
+
+  it('clockHold shows HOLD LEFT, HOLD RIGHT', () => {
+    const w = staged({ kind: 'clock', step: 1 });
+    expect(cmds(w)).toEqual(['opt0', 'opt1', 'card', 'zoom']);
+    expect(
+      padMode(w)
+        .keys.slice(0, 2)
+        .map((k) => k.label),
+    ).toEqual(['HOLD LEFT', 'HOLD RIGHT']);
+  });
+
+  it('windHold keeps only SEND and ZOOM', () => {
+    const w = staged({ kind: 'whole', step: 1 });
+    expect(padMode(w).enterLabel).toBe('SEND');
+    expect(disabled(w)).toEqual(sorted([...DIGITS, 'dot', 'back', PAD_SIDE_CMD, 'card']));
+    expect(tap(w, 'enter')).toBe('enter');
+    expect(tap(w, 'zoom')).toBe('zoom');
+  });
+
+  it('flight, idle and a right feedback have nothing live', () => {
+    const waits: Fixture[] = [
+      { kind: 'dope', phase: 'flight' },
+      { kind: 'dope', phase: 'idle' },
+      { kind: 'dope', phase: 'feedback', phaseT: 5 },
+      { kind: 'dope', phase: 'feedback', cause: 'elev', phaseT: TIMING.feedbackWrongMin - 0.01 },
+    ];
+    for (const f of waits) {
+      const m = padMode(staged(f));
+      expect(m.keys).toHaveLength(16);
+      expect(m.live.size).toBe(0);
+      expect(m.enterLabel).toBe('ENTER');
+    }
+  });
+
+  it('a wrong feedback past its minimum has NEXT and nothing else', () => {
+    const w = staged({ kind: 'dope', phase: 'feedback', cause: 'elev', phaseT: PAST });
+    expect(padMode(w).enterLabel).toBe('NEXT');
+    expect([...padMode(w).live]).toEqual(['enter']);
+  });
+
+  it('is rebuilt when the step or phase changes, and not otherwise', () => {
+    const w = staged({ kind: 'clock' });
+    const a = padMode(w);
+    expect(padMode(w)).toBe(a);
+    w.shot.entry = '5';
+    w.shot.phaseT = 3;
+    expect(padMode(w)).toBe(a);
+    w.shot.step = 1;
+    const b = padMode(w);
+    expect(b).not.toBe(a);
+    w.shot.phase = 'feedback';
+    expect(padMode(w)).not.toBe(b);
+  });
+
+  it('turns ENTER into NEXT as a wrong feedback passes its minimum', () => {
+    const w = staged({ kind: 'mill', phase: 'feedback', cause: 'range' });
+    expect(padMode(w).enterLabel).toBe('ENTER');
+    w.shot.phaseT = PAST;
+    expect(padMode(w).enterLabel).toBe('NEXT');
+  });
+});
+
+describe('disabled keys', () => {
+  it('range has no point and no side', () => {
+    expect(disabled(staged({ kind: 'mill' }))).toEqual(sorted(['dot', PAD_SIDE_CMD, 'card']));
+  });
+
+  it('elevation and reading have a point and no side', () => {
+    expect(disabled(staged({ kind: 'dope' }))).toEqual(sorted([PAD_SIDE_CMD, 'card']));
+    expect(disabled(staged({ kind: 'read' }))).toEqual(sorted([PAD_SIDE_CMD, 'card']));
+  });
+
+  it('a typed wind has the side', () => {
+    const w = staged({ kind: 'call', side: -1 });
+    expect(disabled(w)).toEqual(['card']);
+    expect(padMode(w).sideLive).toBe(true);
+    expect(padMode(staged({ kind: 'dope' })).sideLive).toBe(false);
+  });
+
+  it('CARD is live only in a peek string', () => {
+    for (const kind of ['open', 'peek', 'test'] as const) {
+      const w = staged({ kind: 'dope' }, kind);
+      expect(padMode(w).live.has('card')).toBe(kind === 'peek');
+      const c = staged({ kind: 'clock' }, kind);
+      expect(padMode(c).live.has('card')).toBe(kind === 'peek');
+    }
+  });
+
+  it('ZOOM is live while a step is asked and dead outside it', () => {
+    expect(padMode(staged({ kind: 'dope' })).live.has('zoom')).toBe(true);
+    expect(padMode(staged({ kind: 'clock' })).live.has('zoom')).toBe(true);
+    expect(padMode(staged({ kind: 'dope', phase: 'flight' }, 'peek')).live.has('zoom')).toBe(false);
+    expect(padMode(staged({ kind: 'dope', phase: 'flight' }, 'peek')).live.has('card')).toBe(false);
+  });
+});
+
+describe('cmdAt', () => {
+  it('gives the key under a tap', () => {
+    const w = staged({ kind: 'dope' });
+    expect(tap(w, 'd7')).toBe('d7');
+    expect(tap(w, 'dot')).toBe('dot');
+    expect(tap(w, 'back')).toBe('back');
+    expect(tap(w, 'enter')).toBe('enter');
+    const c = staged({ kind: 'clock' });
+    expect(tap(c, 'opt2')).toBe('opt2');
+  });
+
+  it('gives null for a disabled key', () => {
+    const w = staged({ kind: 'mill' });
+    expect(tap(w, 'dot')).toBeNull();
+    expect(tap(w, PAD_SIDE_CMD)).toBeNull();
+    expect(tap(w, 'card')).toBeNull();
+    expect(tap(staged({ kind: 'dope', phase: 'flight' }), 'd5')).toBeNull();
+  });
+
+  it('gives null off the keys', () => {
+    const w = staged({ kind: 'clock', step: 1 });
+    // Mirage's row, the entry line, and the rows the two options leave empty.
+    expect(cmdAt(w, 120, 230)).toBeNull();
+    expect(cmdAt(w, 120, 260)).toBeNull();
+    expect(cmdAt(w, 60, 390)).toBeNull();
+    expect(cmdAt(w, 120, SCOPE_VIEW.cy)).toBeNull();
+  });
+
+  it('turns the L/R key into the side that is not picked', () => {
+    expect(tap(staged({ kind: 'call', side: 1 }), PAD_SIDE_CMD)).toBe('left');
+    expect(tap(staged({ kind: 'call', side: -1 }), PAD_SIDE_CMD)).toBe('right');
+  });
+
+  it('in a wrong feedback, any tap below the scope is next', () => {
+    const w = staged({ kind: 'dope', phase: 'feedback', cause: 'elev', phaseT: PAST });
+    expect(tap(w, 'enter')).toBe('next');
+    expect(tap(w, 'd5')).toBe('next');
+    expect(cmdAt(w, 120, 230)).toBe('next');
+    expect(cmdAt(w, 120, SCOPE_VIEW.cy)).toBeNull();
+  });
+
+  it('in a right feedback a tap is nothing', () => {
+    const w = staged({ kind: 'dope', phase: 'feedback', phaseT: 0.5 });
+    expect(tap(w, 'enter')).toBeNull();
+    expect(cmdAt(w, 120, 230)).toBeNull();
+  });
+
+  it('before the first question a tap below the scope is next', () => {
+    const w = world();
+    expect(cmdAt(w, 120, 320)).toBe('next');
+    expect(cmdAt(w, 120, SCOPE_VIEW.cy)).toBeNull();
+    stageShot(w, { kind: 'dope', phase: 'idle' });
+    expect(cmdAt(w, 120, 320)).toBeNull();
+  });
+});
+
+describe('cmdForKeyIn', () => {
+  it('is cmdForKey on a typed step, less the dimmed keys', () => {
+    const w = staged({ kind: 'dope' });
+    for (const code of ['Digit5', 'Numpad0', 'Period', 'Backspace', 'Enter', 'KeyZ', 'Space']) {
+      expect(cmdForKeyIn(w, code)).toBe(cmdForKey(code));
+    }
+    expect(cmdForKeyIn(w, 'KeyL')).toBeNull();
+    expect(cmdForKeyIn(w, 'KeyR')).toBeNull();
+    expect(cmdForKeyIn(w, 'KeyB')).toBeNull();
+    expect(cmdForKeyIn(w, 'KeyQ')).toBeNull();
+    expect(cmdForKeyIn(staged({ kind: 'mill' }), 'Period')).toBeNull();
+    expect(cmdForKeyIn(staged({ kind: 'dope' }, 'peek'), 'KeyB')).toBe('card');
+  });
+
+  it('L and R pick their own side on a typed wind', () => {
+    const w = staged({ kind: 'call', side: 1 });
+    expect(cmdForKeyIn(w, 'KeyL')).toBe('left');
+    expect(cmdForKeyIn(w, 'KeyR')).toBe('right');
+  });
+
+  it('1 to 4 pick an option on a choice step', () => {
+    const w = staged({ kind: 'clock' });
+    expect(cmdForKeyIn(w, 'Digit1')).toBe('opt0');
+    expect(cmdForKeyIn(w, 'Numpad4')).toBe('opt3');
+    expect(cmdForKeyIn(w, 'Digit5')).toBeNull();
+    expect(cmdForKeyIn(w, 'Digit0')).toBeNull();
+    expect(cmdForKeyIn(w, 'Enter')).toBeNull();
+    expect(cmdForKeyIn(w, 'Period')).toBeNull();
+    expect(cmdForKeyIn(w, 'KeyZ')).toBe('zoom');
+    w.shot.step = 1;
+    expect(cmdForKeyIn(w, 'Digit2')).toBe('opt1');
+    expect(cmdForKeyIn(w, 'Digit3')).toBeNull();
+  });
+
+  it('only SEND, ZOOM and Space on a hold step', () => {
+    const w = staged({ kind: 'whole', step: 1 });
+    expect(cmdForKeyIn(w, 'Digit5')).toBeNull();
+    expect(cmdForKeyIn(w, 'Backspace')).toBeNull();
+    expect(cmdForKeyIn(w, 'Enter')).toBe('enter');
+    expect(cmdForKeyIn(w, 'KeyZ')).toBe('zoom');
+    expect(cmdForKeyIn(w, 'Space')).toBe('next');
+  });
+
+  it('Enter is next in a wrong feedback past its minimum, and nothing in flight', () => {
+    const w = staged({ kind: 'dope', phase: 'feedback', cause: 'elev', phaseT: PAST });
+    expect(cmdForKeyIn(w, 'Enter')).toBe('next');
+    expect(cmdForKeyIn(w, 'Digit5')).toBeNull();
+    const f = staged({ kind: 'dope', phase: 'flight' });
+    expect(cmdForKeyIn(f, 'Enter')).toBeNull();
+    expect(cmdForKeyIn(f, 'KeyZ')).toBeNull();
+    expect(cmdForKeyIn(f, 'Space')).toBe('next');
+  });
+});
+
+describe('the entry line', () => {
+  const UNITS: [AngleUnit, UnitSystem, string, string][] = [
+    ['mil', 'imperial', 'MIL', 'YD'],
+    ['moa', 'imperial', 'MOA', 'YD'],
+    ['mil', 'metric', 'MIL', 'M'],
+    ['moa', 'metric', 'MOA', 'M'],
+  ];
+
+  for (const [unit, system, angle, dist] of UNITS) {
+    describe(`${unit}, ${system}`, () => {
+      const at = (f: Fixture): World => {
+        const w = world('test', unit, system);
+        stageShot(w, f);
+        return w;
+      };
+
+      it('labels each step, with its unit and a caret while typing', () => {
+        expect(padEntry(at({ kind: 'dope', entry: '4.2' }))).toMatchObject({
+          label: 'ELEVATION',
+          value: '4.2',
+          prefix: '',
+          suffix: angle,
+          truth: '',
+          caret: true,
+        });
+        expect(padEntry(at({ kind: 'call', entry: '0.8', side: -1 }))).toMatchObject({
+          label: 'HOLD',
+          value: '0.8',
+          prefix: 'L',
+          suffix: angle,
+          caret: true,
+        });
+        expect(padEntry(at({ kind: 'read', entry: '' }))).toMatchObject({
+          label: 'READING',
+          value: '',
+          suffix: angle,
+          caret: true,
+        });
+        expect(padEntry(at({ kind: 'mill', entry: '585' }))).toMatchObject({
+          label: 'RANGE',
+          value: '585',
+          suffix: dist,
+          caret: true,
+        });
+        expect(padEntry(at({ kind: 'clock' }))).toMatchObject({
+          label: 'WIND VALUE',
+          value: '',
+          suffix: '',
+          caret: false,
+        });
+        expect(padEntry(at({ kind: 'clock', step: 1 }))).toMatchObject({
+          label: 'HOLD WHICH WAY',
+          value: '',
+          suffix: '',
+          caret: false,
+        });
+        expect(padEntry(at({ kind: 'whole', step: 1 }))).toMatchObject({
+          label: 'HOLD AND SEND',
+          value: '',
+          suffix: '',
+          caret: false,
+        });
+      });
+
+      it('follows the typing and the side without a rebuild', () => {
+        const w = at({ kind: 'call', entry: '1', side: 1 });
+        expect(padEntry(w)).toMatchObject({ value: '1', prefix: 'R' });
+        w.shot.entry = '1.2';
+        w.shot.side = -1;
+        expect(padEntry(w)).toMatchObject({ value: '1.2', prefix: 'L' });
+      });
+
+      it('shows what was said in flight', () => {
+        const w = world('test', unit, system);
+        stageShot(w, { kind: 'dope' });
+        const elev = w.shot.truth.elev;
+        stageShot(w, { kind: 'dope', phase: 'flight', said: { elev } });
+        expect(padEntry(w)).toMatchObject({
+          label: 'ELEVATION',
+          value: formatAngle(elev, unit),
+          suffix: angle,
+          truth: '',
+          caret: false,
+        });
+      });
+
+      it('shows the right range after a wrong one', () => {
+        const w = at({
+          kind: 'mill',
+          range: 585,
+          phase: 'feedback',
+          cause: 'range',
+          said: { range: 520 },
+        });
+        expect(padEntry(w)).toMatchObject({
+          label: 'RANGE',
+          value: '520',
+          truth: '585',
+          suffix: dist,
+        });
+      });
+
+      it('shows the right hold and its side after a wrong one', () => {
+        const w = world('test', unit, system);
+        stageShot(w, { kind: 'call', wind: { speed: 10, clock: 3 } });
+        const wind = w.shot.truth.wind;
+        expect(wind).toBeGreaterThan(0);
+        stageShot(w, {
+          kind: 'call',
+          wind: { speed: 10, clock: 3 },
+          phase: 'feedback',
+          cause: 'windSide',
+          said: { wind: -wind },
+        });
+        const e = padEntry(w);
+        expect(e).toMatchObject({
+          label: 'HOLD',
+          prefix: 'L',
+          value: formatAngle(wind, unit),
+          truth: `R ${formatAngle(wind, unit)}`,
+        });
+      });
+
+      it('shows a reading to two places', () => {
+        const w = world('test', unit, system);
+        stageShot(w, { kind: 'read' });
+        const reading = w.shot.truth.reading;
+        stageShot(w, {
+          kind: 'read',
+          phase: 'feedback',
+          cause: 'reading',
+          said: { reading: reading / 2 },
+        });
+        expect(padEntry(w)).toMatchObject({
+          label: 'READING',
+          value: toUnit(reading / 2, unit).toFixed(2),
+          truth: toUnit(reading, unit).toFixed(2),
+          suffix: angle,
+        });
+      });
+    });
+  }
+
+  it('shows no truth after a right answer', () => {
+    const w = staged({ kind: 'mill', phase: 'feedback', said: { range: 600 } });
+    expect(padEntry(w)).toMatchObject({ value: '600', truth: '', caret: false });
+  });
+
+  it('names the clock answers', () => {
+    const value = staged({
+      kind: 'clock',
+      wind: { speed: 8, clock: 4 },
+      phase: 'feedback',
+      cause: 'clockValue',
+      said: { clockValue: 1 },
+    });
+    expect(padEntry(value)).toMatchObject({ label: 'WIND VALUE', value: 'HALF', truth: 'MOST' });
+    const hold = staged({
+      kind: 'clock',
+      wind: { speed: 8, clock: 4 },
+      phase: 'feedback',
+      step: 1,
+      cause: 'clockHold',
+      said: { clockValue: 2, clockHold: -1 },
+    });
+    expect(padEntry(hold)).toMatchObject({
+      label: 'HOLD WHICH WAY',
+      value: 'LEFT',
+      truth: 'RIGHT',
+    });
+  });
+
+  it('a whole shot shows the step the miss was about', () => {
+    const said = { range: 520, wind: 0.5 };
+    const range = staged({
+      kind: 'whole',
+      range: 585,
+      phase: 'feedback',
+      step: 1,
+      cause: 'range',
+      said,
+    });
+    expect(padEntry(range)).toMatchObject({ label: 'RANGE', value: '520', truth: '585' });
+    const wind = staged({
+      kind: 'whole',
+      range: 585,
+      phase: 'feedback',
+      step: 1,
+      cause: 'wind',
+      said,
+    });
+    expect(padEntry(wind)).toMatchObject({ label: 'HOLD AND SEND', prefix: 'R' });
+    expect(padEntry(wind).truth).toMatch(/^R \d/);
+  });
+
+  it('is blank while idle', () => {
+    expect(padEntry(world())).toMatchObject({ label: '', value: '', suffix: '', truth: '' });
+    expect(padEntry(staged({ kind: 'dope', phase: 'idle' }))).toMatchObject({
+      label: '',
+      value: '',
+    });
+  });
+});
+
+describe('the pressed look', () => {
+  it('follows what the shot module says was taken, for a tenth of a second', () => {
+    const w = staged({ kind: 'call' });
+    w.events.emit('stepAsked', { step: 'windTyped', index: 0 });
+    expect(padPressed(w)).toBeNull();
+    w.events.emit('entryChanged', { text: '1', side: 1 });
+    expect(padPressed(w)).toBe('d1');
+    w.events.emit('entryChanged', { text: '1.', side: 1 });
+    expect(padPressed(w)).toBe('dot');
+    w.events.emit('entryChanged', { text: '1', side: 1 });
+    expect(padPressed(w)).toBe('back');
+    w.events.emit('entryChanged', { text: '1', side: -1 });
+    expect(padPressed(w)).toBe(PAD_SIDE_CMD);
+    w.time += 0.05;
+    expect(padPressed(w)).toBe(PAD_SIDE_CMD);
+    w.time += 0.06;
+    expect(padPressed(w)).toBeNull();
+    w.events.emit('stepAnswered', { step: 'windTyped', value: 1 });
+    expect(padPressed(w)).toBe('enter');
+  });
+
+  it('a lone zero replaced by a digit is that digit', () => {
+    const w = staged({ kind: 'mill' });
+    w.events.emit('entryChanged', { text: '0', side: 1 });
+    w.events.emit('entryChanged', { text: '5', side: 1 });
+    expect(padPressed(w)).toBe('d5');
+  });
+
+  it('the entry clearing for the next step is not BACK', () => {
+    const w = staged({ kind: 'whole' });
+    w.events.emit('entryChanged', { text: '5', side: 1 });
+    w.events.emit('stepAnswered', { step: 'range', value: 5 });
+    w.events.emit('entryChanged', { text: '', side: 1 });
+    expect(padPressed(w)).toBe('enter');
+  });
+
+  it('options, zoom and card', () => {
+    const w = staged({ kind: 'clock' }, 'peek');
+    w.events.emit('stepAnswered', { step: 'clockValue', value: 2 });
+    expect(padPressed(w)).toBe('opt2');
+    w.events.emit('stepAnswered', { step: 'clockHold', value: 1 });
+    expect(padPressed(w)).toBe('opt1');
+    w.time += 1;
+    // A new question setting the power is not a press.
+    w.events.emit('zoomChanged', { zoom: 2 });
+    expect(padPressed(w)).toBeNull();
+    w.input.cmd = 'zoom';
+    w.events.emit('zoomChanged', { zoom: 1 });
+    expect(padPressed(w)).toBe('zoom');
+    w.input.cmd = null;
+    w.events.emit('cardToggled', { open: true, peek: true });
+    expect(padPressed(w)).toBe('card');
+  });
+});
