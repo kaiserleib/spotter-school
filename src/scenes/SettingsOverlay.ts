@@ -1,16 +1,18 @@
-import { PINK, VIOLET } from '../gfx/palette';
+import { RUST } from '../gfx/palette';
 import type { Renderer } from '../gfx/renderer';
 import { getSettings, resetSave, updateSettings } from '../meta';
 import { openExternal, platform } from '../platform';
 import {
-  BANDS_CYAN,
-  BANDS_PINK,
+  BANDS_PAPER,
+  BANDS_RUST,
   dim,
   DIM,
   drawBigText,
   drawButton,
   drawPanel,
   drawPipRow,
+  drawToggleRow,
+  GAME_VERSION,
   MenuScene,
   pipCount,
   pipRect,
@@ -28,8 +30,21 @@ import { flow } from './flow';
 
 const ROW = 26;
 
+export interface SettingsData {
+  /** Opened from a string's pause menu: RESET PROGRESS is not offered there. */
+  inRun?: boolean;
+}
+
+/** The rows of the settings list, top to bottom. */
+export function settingsRows(inRun: boolean): string[] {
+  const rows = [...SLIDERS.map((d) => d.key as string), 'haptics', 'privacy'];
+  if (!inRun) rows.push('reset');
+  return rows;
+}
+
 /** Every change is written immediately (`updateSettings`); main.ts applies them on save change. */
 export class SettingsOverlay extends MenuScene {
+  private inRun = false;
   private boxY = 0;
   private boxH = 0;
   private closing = false;
@@ -42,33 +57,31 @@ export class SettingsOverlay extends MenuScene {
     this.backdrop = false;
   }
 
+  override enter(data?: unknown): void {
+    this.inRun = (data as SettingsData | undefined)?.inRun ?? false;
+  }
+
   protected layout(w: number, h: number): void {
     const items: MenuItem[] = [];
     if (this.confirming) {
-      this.boxH = 124;
+      this.boxH = 136;
       this.boxY = Math.floor((h - this.boxH) / 2);
-      items.push(this.button('cancel', 40, this.boxY + 62, w - 80, 22));
-      items.push(this.button('wipe', 40, this.boxY + 90, w - 80, 22));
+      items.push(this.button('cancel', 40, this.boxY + 74, w - 80, 22));
+      items.push(this.button('wipe', 40, this.boxY + 102, w - 80, 22));
       this.menu.setItems(items, 'cancel');
       return;
     }
-    const rows = SLIDERS.length + 3;
-    this.boxH = 34 + rows * ROW + 36;
+    const rows = settingsRows(this.inRun);
+    this.boxH = 34 + rows.length * ROW + 48;
     this.boxY = Math.max(2, Math.floor((h - this.boxH) / 2));
     let y = this.boxY + 34;
-    const add = (id: string, kind: 'slider' | 'adjustable' | 'button'): void => {
+    for (const id of rows) {
       const it = this.button(id, 16, y, w - 32, 22);
-      if (kind === 'slider') it.slider = true;
-      else if (kind === 'adjustable') it.adjustable = true;
+      if (sliderDef(id)) it.slider = true;
+      else if (id === 'haptics') it.adjustable = true;
       items.push(it);
       y += ROW;
-    };
-    add('musicVolume', 'slider');
-    add('sfxVolume', 'slider');
-    add('haptics', 'adjustable');
-    add('stickOpacity', 'slider');
-    add('privacy', 'button');
-    add('reset', 'button');
+    }
     items.push(this.button('done', 62, y + 6, w - 124, 22));
     this.menu.setItems(items);
   }
@@ -103,45 +116,37 @@ export class SettingsOverlay extends MenuScene {
   }
 
   private toggle(id: string): void {
-    const s = getSettings();
-    if (id === 'haptics') {
-      updateSettings({ haptics: !s.haptics });
-      if (!s.haptics) platform.haptics.impact('light');
-    } else {
-      return;
-    }
-    sfx('ui_confirm');
+    if (id !== 'haptics') return;
+    const on = !getSettings().haptics;
+    updateSettings({ haptics: on });
+    if (on) platform.haptics.impact('light');
+    sfx('ui_select');
   }
 
   protected activate(it: MenuItem): void {
     if (this.closing) return;
     switch (it.id) {
       case 'done':
-        this.back();
-        break;
-      case 'reset':
-        sfx('ui_confirm');
-        this.confirming = true;
-        this.relayout();
-        break;
       case 'cancel':
         this.back();
         break;
+      case 'reset':
+        sfx('ui_select');
+        this.confirming = true;
+        this.relayout();
+        break;
       case 'privacy':
-        sfx('ui_confirm');
+        sfx('ui_select');
         openExternal(PRIVACY_URL);
         break;
-      case 'wipe': {
-        sfx('ui_confirm');
-        // "Progress" is scores and stats; the player's settings stay as they are.
-        const keep = { ...getSettings() };
+      case 'wipe':
+        sfx('ui_select');
+        // Erases everything except the settings and the rifle profiles, stored at once.
         void resetSave();
-        updateSettings(keep);
         this.confirming = false;
         this.noteT = 2.5;
         this.relayout();
         break;
-      }
       default:
         this.toggle(it.id);
     }
@@ -164,14 +169,22 @@ export class SettingsOverlay extends MenuScene {
     const s = getSettings();
     const w = r.width;
     if (this.confirming) {
-      drawPanel(r, 24, this.boxY, w - 48, this.boxH, PINK);
-      drawBigText(r, 'RESET?', w / 2, this.boxY + 11, 2, BANDS_PINK);
-      r.text('All scores and', w / 2, this.boxY + 32, { align: 'center', color: DIM });
-      r.text('progress will be erased.', w / 2, this.boxY + 43, { align: 'center', color: DIM });
+      drawPanel(r, 24, this.boxY, w - 48, this.boxH, RUST);
+      drawBigText(r, 'RESET?', w / 2, this.boxY + 11, 2, BANDS_RUST);
+      const line = (str: string, i: number): void =>
+        r.text(str, w / 2, this.boxY + 32 + i * 11, { align: 'center', color: DIM });
+      line('STRINGS, PATCHES, XP AND', 0);
+      line('MEMORY WILL BE ERASED.', 1);
+      line('YOUR RIFLES ARE KEPT.', 2);
     } else {
-      drawPanel(r, 8, this.boxY, w - 16, this.boxH, VIOLET);
-      if (this.noteT > 0) drawBigText(r, 'PROGRESS RESET', w / 2, this.boxY + 11, 1, BANDS_PINK);
-      else drawBigText(r, 'SETTINGS', w / 2, this.boxY + 9, 2, BANDS_CYAN);
+      drawPanel(r, 8, this.boxY, w - 16, this.boxH);
+      if (this.noteT > 0) drawBigText(r, 'PROGRESS RESET', w / 2, this.boxY + 11, 1, BANDS_RUST);
+      else drawBigText(r, 'SETTINGS', w / 2, this.boxY + 9, 2, BANDS_PAPER);
+      r.text(`VERSION ${GAME_VERSION}`, w / 2, this.boxY + this.boxH - 13, {
+        align: 'center',
+        font: 'small',
+        color: DIM,
+      });
     }
     for (const it of this.menu.items) {
       const o = { focused: this.focused(it.id), pressed: this.pressed(it.id), t: this.t };
@@ -179,15 +192,19 @@ export class SettingsOverlay extends MenuScene {
       if (def) {
         drawPipRow(r, it, def.label, pipCount(def, s[def.key]), pipTotal(def), o);
       } else if (it.id === 'haptics') {
-        drawButton(r, it, 'HAPTICS', { ...o, value: s.haptics ? 'ON' : 'OFF' });
+        drawToggleRow(r, it, 'HAPTICS', s.haptics, o);
       } else if (it.id === 'privacy') {
-        drawButton(r, it, 'PRIVACY POLICY', o);
+        drawButton(r, it, 'PRIVACY POLICY', { ...o, tone: 'dusk' });
       } else if (it.id === 'reset') {
-        drawButton(r, it, 'RESET PROGRESS', { ...o, color: o.focused ? undefined : PINK.light });
+        drawButton(r, it, 'RESET PROGRESS', {
+          ...o,
+          tone: 'dusk',
+          color: o.focused ? undefined : RUST.hot,
+        });
       } else if (it.id === 'wipe') {
-        drawButton(r, it, 'YES, RESET', { ...o, color: o.focused ? undefined : PINK.light });
+        drawButton(r, it, 'YES, RESET', o);
       } else if (it.id === 'cancel') {
-        drawButton(r, it, 'KEEP MY PROGRESS', o);
+        drawButton(r, it, 'KEEP MY PROGRESS', { ...o, tone: 'dusk' });
       } else {
         drawButton(r, it, 'DONE', o);
       }

@@ -1,4 +1,4 @@
-export type SliderKey = 'musicVolume' | 'sfxVolume' | 'stickOpacity';
+export type SliderKey = 'musicVolume' | 'sfxVolume';
 
 export interface SliderDef {
   key: SliderKey;
@@ -11,7 +11,6 @@ export interface SliderDef {
 export const SLIDERS: readonly SliderDef[] = [
   { key: 'musicVolume', label: 'MUSIC', min: 0, max: 1, step: 0.2 },
   { key: 'sfxVolume', label: 'SFX', min: 0, max: 1, step: 0.2 },
-  { key: 'stickOpacity', label: 'STICK', min: 0, max: 1, step: 0.2 },
 ];
 
 export function sliderDef(id: string): SliderDef | undefined {

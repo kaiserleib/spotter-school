@@ -15,7 +15,6 @@ import {
   SAVE_VERSION,
   SaveFormatError,
   serializeSave,
-  STICK_RADIUS_SCALE_MAX,
   TEST_UNITS,
 } from './schema';
 
@@ -34,7 +33,7 @@ describe('defaults', () => {
     expect(s.memory.strength).toHaveLength(ITEM_COUNT);
     expect(s.memory.strength.every((v) => v === 0)).toBe(true);
     expect(s.shelves).toHaveLength(MAX_PROFILES);
-    expect(s.progress).toEqual({ lessons: [], best: {}, patches: [], xp: 0, highScore: 0 });
+    expect(s.progress).toEqual({ lessons: [], best: {}, patches: [], xp: 0 });
     expect(s.streak).toEqual({ current: 0, best: 0, lastDay: 0 });
     expect(s.coldBore).toEqual({ lastDay: 0, hit: false, run: 0, best: 0 });
     expect(s.match).toEqual({ stages: 0, bestStage: 0, bestStreak: 0 });
@@ -85,10 +84,8 @@ describe('normalize', () => {
     });
     expect(s.settings.musicVolume).toBe(0.2);
     expect(s.settings.haptics).toBe(false);
-    expect(s.progress.highScore).toBe(120);
-    expect({ ...s, settings: DEFAULT_SETTINGS, progress: { ...s.progress, highScore: 0 } }).toEqual(
-      createDefaultSave(),
-    );
+    expect(s.progress).not.toHaveProperty('highScore');
+    expect({ ...s, settings: DEFAULT_SETTINGS }).toEqual(createDefaultSave());
   });
 
   it('repairs settings field by field and keeps the good ones', () => {
@@ -98,7 +95,7 @@ describe('normalize', () => {
     expect(s.musicVolume).toBe(1);
     expect(s.sfxVolume).toBe(DEFAULT_SETTINGS.sfxVolume);
     expect(s.haptics).toBe(DEFAULT_SETTINGS.haptics);
-    expect(s.stickRadiusScale).toBe(STICK_RADIUS_SCALE_MAX);
+    expect(s).not.toHaveProperty('stickRadiusScale');
   });
 
   it('pads, cuts and clamps memory', () => {
@@ -202,14 +199,12 @@ describe('normalize', () => {
         best: { 'u1-open': 99, 'u2-open': 7.9, nope: 4, coldbore: 9, match: 40, 'u1-peek': -2 },
         patches: [3, 3, 11, '1', 0],
         xp: 12.7,
-        highScore: -5,
       },
     }).progress;
     expect(p.lessons).toEqual(['u1-open', 'u2-open', 'u3-test']);
     expect(p.best).toEqual({ 'u1-open': 12, 'u2-open': 7, match: 40, coldbore: 9 });
     expect(p.patches).toEqual([3]);
     expect(p.xp).toBe(12);
-    expect(p.highScore).toBe(0);
   });
 
   it('a finished Qualification and its patch always agree', () => {

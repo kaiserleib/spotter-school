@@ -45,7 +45,6 @@ function all(s: SaveData, today: number): void {
   s.progress.best.coldbore = 14;
   s.progress.patches = [...PATCH_UNITS];
   s.progress.xp = 23000;
-  s.progress.highScore = 9990;
   s.streak = { current: 12, best: 12, lastDay: today };
   s.coldBore = { lastDay: today, hit: true, run: 7, best: 9 };
   s.match = { stages: 31, bestStage: STAGE.shots, bestStreak: 19 };

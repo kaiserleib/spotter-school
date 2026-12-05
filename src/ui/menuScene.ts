@@ -17,7 +17,7 @@ export function isUiScene(s: Scene | undefined): s is UiScene {
   return !!s && typeof (s as Partial<UiScene>).onUi === 'function';
 }
 
-export function sfx(id: 'ui_move' | 'ui_confirm' | 'ui_back'): void {
+export function sfx(id: 'ui_move' | 'ui_select' | 'ui_confirm' | 'ui_back'): void {
   playSfx(id);
 }
 

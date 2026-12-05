@@ -1,14 +1,12 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import type { ScenePointer } from '../engine/scene';
-import { DUSK, GOLD, INK, isSnesColor, PAPER, PINK, RUST, UI, VIOLET } from '../gfx/palette';
+import { DUSK, GOLD, INK, isSnesColor, PAPER, RUST, UI } from '../gfx/palette';
 import type { Renderer } from '../gfx/renderer';
 import { backdropLayout, drawBackdrop, MOTE_COUNT, moteAt, RANGE_H } from './backdrop';
 import { debugSave } from './debugSaves';
 import {
-  BANDS_CYAN,
   BANDS_GOLD,
   BANDS_PAPER,
-  BANDS_PINK,
   BANDS_RUST,
   dim,
   drawBackdrop as drawBackdropFromDraw,
@@ -227,13 +225,11 @@ describe('theme', () => {
     expect(UI.text).toBe(PAPER.light);
   });
 
-  it('heading bands are four palette colours each, and the scaffold names still resolve', () => {
+  it('heading bands are four palette colours each', () => {
     for (const bands of [BANDS_GOLD, BANDS_PAPER, BANDS_RUST]) {
       expect(bands).toHaveLength(4);
       for (const c of bands) expect(isSnesColor(c)).toBe(true);
     }
-    expect(BANDS_CYAN).toBe(BANDS_PAPER);
-    expect(BANDS_PINK).toBe(BANDS_RUST);
   });
 
   function fakeRenderer(h = 400): Renderer & { rect: Mock; text: Mock; sprite: Mock } {
@@ -352,14 +348,11 @@ describe('theme', () => {
     expect(seen[3]?.color).toBe(UI.textGold);
   });
 
-  it("reads the scaffold scenes' neon as this theme", () => {
+  it('a button takes the colour it is given', () => {
     const r = fakeRenderer();
     const seen = labels(r);
-    drawButton(r, it0, 'RESET', { focused: false, color: PINK.light, t: 0 });
+    drawButton(r, it0, 'RESET', { focused: false, color: RUST.hot, t: 0 });
     expect(seen[0]?.color).toBe(RUST.hot);
-    drawPanel(r, 0, 0, 60, 40, VIOLET);
-    expect(colors(r.rect)).toContain(UI.border);
-    expect(colors(r.rect)).not.toContain(VIOLET.base);
   });
 
   it('a panel takes a game ramp as its border', () => {
@@ -513,8 +506,8 @@ describe('results', () => {
 
 describe('debug saves', () => {
   it('fresh is a new player; all has progress', () => {
-    expect(debugSave('fresh').progress.highScore).toBe(0);
-    expect(debugSave('all').progress.highScore).toBeGreaterThan(0);
+    expect(debugSave('fresh').progress.xp).toBe(0);
+    expect(debugSave('all').progress.xp).toBeGreaterThan(0);
   });
 });
 

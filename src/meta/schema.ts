@@ -8,18 +8,12 @@ import { normalizeRifle } from './rifle';
 
 export const SAVE_VERSION = 1;
 
-export const STICK_RADIUS_SCALE_MIN = 0.5;
-export const STICK_RADIUS_SCALE_MAX = 2;
-
 export interface Settings {
   /** Volume 0..1. */
   musicVolume: number;
   /** Volume 0..1. */
   sfxVolume: number;
   haptics: boolean;
-  /** Scaffold leftovers: this app draws no stick, but the settings screen and the input layer still read them. */
-  stickOpacity: number;
-  stickRadiusScale: number;
 }
 
 export interface Progress {
@@ -30,8 +24,6 @@ export interface Progress {
   /** Units whose patch is earned (1..10), ascending: a passed Qualification, or a clean Match stage for 10. */
   patches: number[];
   xp: number;
-  /** Scaffold leftover, written by `recordRun` until the results flow lands (T21). */
-  highScore: number;
 }
 
 export interface Streak {
@@ -93,8 +85,6 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   musicVolume: 0.7,
   sfxVolume: 0.8,
   haptics: true,
-  stickOpacity: 0.5,
-  stickRadiusScale: 1,
 });
 
 /** Strings that can be finished, in course order (the Match last). */
@@ -137,13 +127,6 @@ export function normalizeSettings(v: unknown): Settings {
     musicVolume: clamped(s.musicVolume, d.musicVolume, 0, 1),
     sfxVolume: clamped(s.sfxVolume, d.sfxVolume, 0, 1),
     haptics: typeof s.haptics === 'boolean' ? s.haptics : d.haptics,
-    stickOpacity: clamped(s.stickOpacity, d.stickOpacity, 0, 1),
-    stickRadiusScale: clamped(
-      s.stickRadiusScale,
-      d.stickRadiusScale,
-      STICK_RADIUS_SCALE_MIN,
-      STICK_RADIUS_SCALE_MAX,
-    ),
   };
 }
 
@@ -207,7 +190,6 @@ export function normalizeProgress(v: unknown): Progress {
     best,
     patches: PATCH_UNITS.filter((n) => patches.has(n)),
     xp: count(p.xp, 0),
-    highScore: count(p.highScore, 0),
   };
 }
 
