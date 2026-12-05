@@ -36,14 +36,14 @@ Wave 5  T25 pwa, icon, readme, deploy check   ∥   T26 e2e + perf
 | T09 | Menu theme: panels, buttons, logo, the dawn range | T00 | done |
 | T10 | The number pad widget | T00 | done |
 | T11 | The dope card: table, strip and the printed page | T00 | done |
-| T12 | The shot: asking, flying, grading | T01, T02 | todo |
-| T13 | The question maker | T01, T02, T03 | todo |
-| T14 | The view through the scope | T02, T05 | todo |
-| T15 | The pad in a string | T10 | todo |
-| T16 | Mirage at the line | T06 | todo |
-| T17 | The card strip in a string | T11 | todo |
-| T18 | HUD: progress, misses, the stage clock, pause | T05 | todo |
-| T19 | Juice: marks, the cease-fire, patch drop | T05, T07 | todo |
+| T12 | The shot: asking, flying, grading | T01, T02 | done |
+| T13 | The question maker | T01, T02, T03 | done |
+| T14 | The view through the scope | T02, T05 | done |
+| T15 | The pad in a string | T10 | done |
+| T16 | Mirage at the line | T06 | done |
+| T17 | The card strip in a string | T11 | done |
+| T18 | HUD: progress, misses, the stage clock, pause | T05 | done |
+| T19 | Juice: marks, the cease-fire, patch drop | T05, T07 | done |
 | T20 | The director: strings | T03, T12, T13, T16 | todo |
 | T21 | Menus and flow: title, course, results, pause | T03, T04, T09, T16 | todo |
 | T22 | Rifle and scope setup, and onboarding | T01, T02, T04, T09, T10 | todo |
