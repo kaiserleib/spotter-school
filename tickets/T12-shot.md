@@ -1,5 +1,5 @@
 # T12 — The shot: asking, flying, grading
-Status: todo
+Status: done
 Wave: 2 · Depends on: T01, T02 · Blocks: T20, T24
 
 ## Goal
@@ -28,9 +28,9 @@ Everything else is read-only. This ticket's file (`tickets/T12-shot.md`) is your
 Headless tests in `src/game/shot/` (`createHeadlessGame`, hand-built `Question`s from a small test kit you write in `testkit.ts`, scripted `world.input`): every kind end to end, right and wrong; typing rules reach the entry; MOA scopes convert what is typed; one click off is right and two is wrong for `dope`; the wrong side is wrong for `call` even with the right amount; a `whole` shot with a 3% range error hits a full IPSC at 400 and a 12% error misses, with cause `range`; a perfect range with the wind held on the wrong side gives `windSide`; the impact's sign conventions (hold too far right → impact right; too little elevation → impact low); `clock` at 12 skips the hold step; drag moves the aim the right way and clamps; zoom re-clamps; flight lasts the time of flight within the clamps; feedback timing and skipping; `abandonQuestion`; the event sequence for one question; determinism. `gradeQuestion` and `truthOf` get direct unit tests.
 
 ## Acceptance criteria
-- [ ] Every event in the shot's section of `engine/events.ts` is emitted by this module
-- [ ] The module never reads a clock or `Math.random`
-- [ ] build, test, lint pass; committed
+- [x] Every event in the shot's section of `engine/events.ts` is emitted by this module
+- [x] The module never reads a clock or `Math.random`
+- [x] build, test, lint pass; committed
 
 ## Out of scope
 Choosing questions (T13, T20). Memory, XP, strikes (T20). Drawing anything (T14, T15).
@@ -42,7 +42,38 @@ Reads the contracts; writes `world.shot`. Exports `truthOf` and `gradeQuestion` 
 Dev server `5112` (`npm run dev -- --port 5112`), always with `?mute` on the URL. E2E: `E2E_PORT=5162 npm run e2e`.
 
 ## Contract changes
-*(Filled in by the implementer.)*
+No contract file was changed. Additive exports from `src/game/shot` (`index.ts` re-exports `grade.ts`):
+
+- `truthOf(q, solver, rifle): Truth` and `gradeQuestion(q, truth, said, impact, rifle): Grade`, as the ticket asks. `impact` is `Impact | null` (`{ x, y }` in mils; null for `read`, `mill`, `clock`). `gradeQuestion` works out `hit` itself.
+- `impactHits(q, x, y)`: the hit test the shot uses (`plateContains` with `GRADING.eps` of slack towards the centre). Bots and the drill's tests can ask it instead of repeating the rule.
+- `clockValueOf(hour)`: 0 none .. 3 full.
+- `src/game/shot/testkit.ts`: question builders (`dopeQ`, `windDopeQ`, `callQ`, `readQ`, `millQ`, `clockQ`, `wholeQ`) and a scripted player (`tick`, `type`, `typeAngle`, `drag`, `layAim`, `wait`, `waitOut`, `record`). Test code only.
+- `docs/tech-stack.md`: the `game/shot` row of the module table lists the new exports (one line, outside Owns).
 
 ## Notes
-*(Filled in by the implementer.)*
+**Calls made (the user was away)**
+
+- **Tests use a game with only the shot module** (`shotGame()` in the test kit), not `createHeadlessGame`. The stub director counts every `enter` as a shot and ends the string, and the real one (T20) will ask its own questions; either would fight a test that asks by hand.
+- **The ticket's "12% range error misses a full IPSC at 400" is not true of the solver.** For the default rifle the come-up moves about half a mil over 48 yards and the plate is about 2 mils tall, so it is still steel. Per the design the impact is the grade, so that shot is *right* with its milling item *wrong*. The test asserts exactly that, and shows the miss with cause `range` on a 66% IPSC at 800. T20 should expect "right, but one item wrong" from `whole` shots.
+- **One addition to the cause rule for `whole`.** The ticket's order is `range` if the range item is wrong, else `windSide`, else `wind`. A range error of 4 to 5% passes the milling item and can still go over a small plate with the wind held well; `wind` would have Mirage correcting a hold that was right. So: when the range item is right, the side is right, the said range is not exactly the true one, and the impact is on the plate horizontally but off it vertically, the cause is `range`. Everything else follows the ticket.
+- **A miss that is only a vertical hold-off with the exact range still says `wind`** (the ticket's fallback). No cause fits it: `elev` would need a `said.elev` that a `whole` shot never has. Rare; left as it is.
+- **`right` for `windDope` and `call` is the impact alone**, as the ticket says. The gauge bar makes that the same as "within tolerance and on the right side" except in one corner: a `call` whose true hold is one click (0.1 mil) is hit by holding 0.1 the wrong way, because the bar is ±0.2. If T13 never makes a call that small, it can't happen.
+- **The float allowance.** `impactHits` pulls the impact `GRADING.eps` towards the centre before `plateContains`, so "exactly one click off" on a bar is a hit whatever the last bit of the subtraction says, with or without the `eps` T13 adds to the bar.
+- **`shot.step` never goes past the last step.** After the final answer (and after a NONE that ends a clock question early) it stays on the step just answered, so `q.steps[shot.step]` is always defined for the pad and the entry line during flight and feedback.
+- **`enter` submits any entry that is not empty**, including `0` and `0.` (which is 0). An empty entry does nothing and makes no sound.
+- **Sounds only on a change.** A key that changes nothing (a sixth character, a second point, the side already picked) emits neither `entryChanged` nor `sfx`. The side keys play `key`.
+- **The aim during a typed flight is clamped to the view's limit**, but the impact uses what was said, so a typed hold of 20 mils still misses by the right amount.
+- **Zoom and drag work only in `ask`.** Feedback is ended by `next` or `enter` only, as the ticket says (the design's "any press" is left to whoever maps presses to `next`).
+- **`askQuestion` outside `idle` and `abandonQuestion` outside `ask` are ignored silently.** `abandonQuestion` keeps what was already said in the grade; `sfx wrong` plays for it.
+- **`gradeQuestion` takes `rifle` and does not use it**: every tolerance is in mils today. Kept for the signature in the ticket.
+- No haptics are emitted here: T19 owns them on `shotFired` and `shotLanded`.
+- `truthOf` gives a `clock` question a wind hold too (from its `WindCall`); nothing grades on it.
+
+**Follow-ups**
+
+- T15: the pad's keys carry an sfx id; the shot already plays `key`, `key_back`, `key_enter` and `zoom`, so the pad should not play them again in a string.
+- T16 / T20: a `whole` miss with cause `range` has an impact (`RANGE_FLOWN_CORRECTIONS`); `said.elev` is NaN for `whole`, the come-up used is `shot.dialed`.
+- T20: the director runs before the shot in a tick, so a question asked on a tick is ticked once by the shot that same tick (its `phaseT` starts at one tick, and a press on that tick would reach it).
+- T24: the bots can use `impactHits` and `truthOf`; `tests/sim` still expects the stub director.
+
+**Verified:** `npm run build`, `npm run test` (650 tests, 61 of them here), `npm run lint`, and `E2E_PORT=5162 npm run e2e` (6 passed). **Not verified:** nothing was looked at in a browser; this ticket draws nothing and the app cannot ask a question until T20.

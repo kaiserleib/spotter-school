@@ -131,7 +131,7 @@ Every feature is a `GameModule` exported from its folder's `index.ts`: an option
 | `src/optics` | angles, subtension, reticle marks and drawing | functions only |
 | `game/srs` | pure scheduler: grading a memory, pools, drawing an item | functions only |
 | `game/drill` | pure question maker: items + solver + rng → `Question` and `Truth`; the words for a question and an answer | functions only |
-| `game/shot` | `world.shot` and the question's state machine | `askQuestion(w, q)`, `abandonQuestion(w)` |
+| `game/shot` | `world.shot` and the question's state machine | `askQuestion(w, q)`, `abandonQuestion(w)`, `truthOf(q, solver, rifle)`, `gradeQuestion(q, truth, said, impact, rifle)`, `impactHits(q, x, y)`, `clockValueOf(hour)` |
 | `game/lesson` | the director: `world.lesson`, `world.memory`, `world.run`, `world.phase` | `startRun(w, startCounted)`, `cashOut(w)`, `summarize(w, completed)` |
 | `game/scopeview` | the view through the scope (hi-res) and the mat around it | — |
 | `game/pad` | the keys and the entry line: drawing and hit-testing | `cmdAt(w, x, y)`, `cmdForKey(code)`, `inScope(x, y)` |
