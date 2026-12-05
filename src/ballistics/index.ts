@@ -1,12 +1,13 @@
 // The trajectory solver. Pure: no world, no events, no DOM.
 //
-// STUB (T01 replaces the physics): `createSolver` below is a flat-fire approximation with
-// an exponential velocity decay, good enough for the other tickets to build against and
-// wrong by several tenths of a mil at long range. The exported names and shapes are the
-// contract: T01 keeps them and puts a real point-mass solver with the G1 and G7 drag
-// curves and an air-density model behind them.
+// A point-mass integration with the standard G1 and G7 drag curves (drag.ts), an air
+// model from temperature, pressure and humidity (air.ts) and RK4 in SI units (solve.ts).
+// No spin drift, Coriolis, aerodynamic jump or range wind. The exported names and shapes
+// here are a contract.
 import { REF_WIND } from '../content/grading';
 import type { Rifle } from '../sim/types';
+import { energyJ, solveTable, TABLE_STEP } from './solve';
+import { unitScale } from './units';
 
 /** The bullet at one range. Linear numbers are in the rifle's unit system. */
 export interface TrajectoryPoint {
@@ -40,46 +41,49 @@ export interface Solver {
 
 export const SOLVER_MAX_RANGE = 1200;
 
-const YD_TO_M = 0.9144;
-const IN_TO_M = 0.0254;
-const FPS_TO_MS = 0.3048;
-const G = 9.80665;
-const GRAIN_TO_KG = 0.00006479891;
-const J_TO_FTLB = 0.7375621;
-const MPH_TO_MS = 0.44704;
-
-/** STUB physics: see the note at the top of the file. */
+/** Integrates the rifle's trajectory once, every 5 range units to 1200; `at` interpolates. */
 export function createSolver(rifle: Rifle): Solver {
-  const imp = rifle.system === 'imperial';
-  const mv = rifle.mv * (imp ? FPS_TO_MS : 1);
-  const sight = rifle.sightHeight * (imp ? IN_TO_M : 0.01);
-  const toM = imp ? YD_TO_M : 1;
-  const smallPerM = imp ? 1 / IN_TO_M : 100;
-  const bc7 = rifle.drag === 'G7' ? rifle.bc : rifle.bc * 0.5;
-  const k = 0.000228 / bc7;
-  const wind = REF_WIND[rifle.system] * (imp ? MPH_TO_MS : 1);
-  const tofAt = (x: number): number => (Math.exp(k * x) - 1) / (k * mv);
-  const fallAt = (x: number): number => 0.5 * G * tofAt(x) ** 2;
-  const zero = rifle.zero * toM;
-  // Bore angle that puts the bullet on the line of sight at the zero range.
-  const launch = (fallAt(zero) + sight) / zero;
+  const u = unitScale(rifle.system);
+  const raw = solveTable(rifle, SOLVER_MAX_RANGE);
+  const n = raw.n;
+  const drop = new Float64Array(n);
+  const elev = new Float64Array(n);
+  const windRef = new Float64Array(n);
+  const windLinear = new Float64Array(n);
+  const vel = new Float64Array(n);
+  const energy = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    // Past where a spent bullet stopped, every column holds its last real value.
+    const x = Math.min(i, raw.reach) * TABLE_STEP * u.range;
+    const y = raw.y[i] as number;
+    const drift = raw.drift[i] as number;
+    const v = raw.vel[i] as number;
+    drop[i] = y / u.small;
+    // At the muzzle the angle to the line of sight has no meaning: the contract says 0.
+    elev[i] = i > 0 ? (-y / x) * 1000 : 0;
+    windRef[i] = i > 0 ? (drift / x) * 1000 : 0;
+    windLinear[i] = drift / u.small;
+    vel[i] = v / u.vel;
+    energy[i] = energyJ(rifle.weight, v) * u.energyFromJ;
+  }
+  const tof = raw.tof;
 
   const at = (range: number): TrajectoryPoint => {
-    const x = Math.max(0, Math.min(SOLVER_MAX_RANGE, range)) * toM;
-    const tof = tofAt(x);
-    const y = -sight + launch * x - fallAt(x);
-    const drift = wind * (tof - x / mv);
-    const v = mv * Math.exp(-k * x);
-    const joules = 0.5 * rifle.weight * GRAIN_TO_KG * v * v;
+    const r = Math.max(0, Math.min(SOLVER_MAX_RANGE, range));
+    const pos = r / TABLE_STEP;
+    const i = Math.min(n - 2, Math.floor(pos));
+    const t = pos - i;
+    const mix = (a: Float64Array): number =>
+      (a[i] as number) + ((a[i + 1] as number) - (a[i] as number)) * t;
     return {
       range,
-      drop: y * smallPerM,
-      elev: x > 0 ? (-y / x) * 1000 : 0,
-      windRef: x > 0 ? (drift / x) * 1000 : 0,
-      windRefLinear: drift * smallPerM,
-      vel: v / (imp ? FPS_TO_MS : 1),
-      energy: imp ? joules * J_TO_FTLB : joules,
-      tof,
+      drop: mix(drop),
+      elev: mix(elev),
+      windRef: mix(windRef),
+      windRefLinear: mix(windLinear),
+      vel: mix(vel),
+      energy: mix(energy),
+      tof: mix(tof),
     };
   };
   return {
