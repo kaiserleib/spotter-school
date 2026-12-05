@@ -51,7 +51,7 @@ Dev server `5109` (`npm run dev -- --port 5109`), always with `?mute` on the URL
 - `drawSelectBar` is now the focus frame for `bare` items; plated buttons don't use it.
 - Headings: `drawBigText(..., BANDS_GOLD | BANDS_PAPER | BANDS_RUST)` or `rampBands(ramp)` (now `hot, light, base, dark`). Default outline `DUSK.outline`.
 - `drawBackdrop(r, t, dim?)`: the scenery is an 88 px strip (`RANGE_H`) hanging off the **bottom** edge of the buffer; a taller buffer only gets more sky. `backdropLayout(h)` gives each layer's top. Full-screen menus should keep content above `h - 88` where they can. `MenuScene` still calls it undimmed; **T21/T22/T23: a screen that lays a panel over it should draw `drawBackdrop(r, t, true)`** (that needs `MenuScene` to pass the flag, which is T21's file).
-- `drawLogo(r, cx, y, t?)`: 170×73 for this title (`logoLayout()`); pass `t` to blink the crosshair's dot. `TitleScene` passes no `t` today, so the dot is still there. `logoCanvas()` still returns one static canvas for the ad tools.
+- `drawLogo(r, cx, y, t?)`: 146×73 for this title (`logoLayout()`); pass `t` to blink the crosshair's dot. `TitleScene` passes no `t` today, so the dot is still there. `logoCanvas()` still returns one static canvas for the ad tools.
 
 **Decisions where the brief was open**
 - **Sky brightness.** art-direction says both "SKY bands" for menus and "menu backgrounds stay dark (value ≤ 35%)"; `SKY.base` and up are far brighter than that. I made it first light: `SKY.outline` at the top stepping to `SKY.dark`, then a dusty mauve and a thin gold glow in the last 38 px above the horizon, mostly behind the far hills. Everything a menu sits on stays dark. A few stars are left in the top band.
