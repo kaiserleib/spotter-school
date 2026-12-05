@@ -11,6 +11,7 @@ import {
   type SongCursor,
 } from './song';
 import { SONGS } from './songs';
+import { WIND, windCurve, type WindDef } from './songs/wind';
 import { pulseWave } from './waves';
 
 /** How far ahead of the audio clock notes are scheduled, and how often the timer wakes. */
@@ -19,6 +20,9 @@ const TIMER_MS = 25;
 /** Gap at the end of each note so repeated notes re-articulate. */
 const NOTE_GAP = 0.006;
 const VIBRATO_RATE = 5.5;
+
+// One loudness curve per kind of swell, built on first use and shared by every swell after.
+const windCurves = new Map<WindDef, Float32Array>();
 
 const compiled = new Map<string, CompiledSong>();
 function song(id: string): CompiledSong | null {
@@ -224,7 +228,47 @@ class Playback {
       case DRUMS.t:
         tone('triangle', 260, 90, 0.8, 0.18);
         break;
+      case DRUMS.w:
+        this.wind(WIND.w, t);
+        break;
+      case DRUMS.W:
+        this.wind(WIND.W, t);
+        break;
     }
+  }
+
+  /** A slow noise swell: seconds long where a drum is milliseconds, so it has its own envelope. */
+  private wind(w: WindDef, t: number): void {
+    const { ctx, noise } = this.m;
+    let curve = windCurves.get(w);
+    if (!curve) {
+      curve = windCurve(w.rise).map((v) => v * w.peak);
+      windCurves.set(w, curve);
+    }
+    const top = t + w.len * w.rise;
+    const end = t + w.len;
+    const n = ctx.createBufferSource();
+    n.buffer = noise;
+    n.loop = true;
+    // The shared noise is one second long, and a swell lasts several: played straight,
+    // the repeat is audible as a pattern. Slowed by a different amount each time and
+    // drifting, no two passes line up. No two swells are alike either, which is the point.
+    const rate = 0.45 + Math.random() * 0.25;
+    n.playbackRate.setValueAtTime(rate, t);
+    n.playbackRate.linearRampToValueAtTime(rate * (0.85 + Math.random() * 0.3), end);
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = w.q;
+    const f1 = w.f1 * (0.8 + Math.random() * 0.4);
+    f.frequency.setValueAtTime(w.f0, t);
+    f.frequency.exponentialRampToValueAtTime(f1, top);
+    f.frequency.exponentialRampToValueAtTime(w.f0, end);
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    g.gain.setValueCurveAtTime(curve, t, w.len);
+    n.connect(f).connect(g).connect(this.drums);
+    n.start(t, Math.random() * 0.9);
+    n.stop(end + 0.02);
   }
 
   stop(at: number, fade = 0.03): void {
