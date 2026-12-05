@@ -16,3 +16,4 @@ export { debugSave } from './debugSaves';
 export { drawLogo, logoCanvas, logoLines, LOGO_SCALE } from './logo';
 export { bindWasdNav, wasdNav } from './keys';
 export { GAME_NAME, GAME_TITLE, GAME_VERSION, PRIVACY_URL } from '../config';
+export * from './pad';
