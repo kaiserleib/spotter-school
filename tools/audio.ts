@@ -99,8 +99,22 @@ slider(sfx, 'pitch ', -12, 24, 1, 0, (semis) => {
   pitch = Math.pow(2, semis / 12);
   return `${semis >= 0 ? '+' : ''}${semis} st (×${pitch.toFixed(2)})`;
 });
+let delay = 0;
+slider(sfx, 'delay ', 0, 3, 0.1, 0, (s) => {
+  delay = s;
+  return `${s.toFixed(1)} s`;
+});
 sfx.append(document.createElement('br'));
-for (const id of SFX_IDS) button(sfx, id, () => playSfx(id, { pitch }));
+for (const id of SFX_IDS) button(sfx, id, () => playSfx(id, { pitch, delay }));
+
+// What a hit at about 550 yards sounds like: the ring arrives after the shot.
+const late = section('Late steel');
+button(late, 'steel now', () => playSfx('steel', { pitch }));
+button(late, 'steel in 1.5 s', () => playSfx('steel', { pitch, delay: 1.5 }));
+button(late, 'shot, then steel 1.5 s late', () => {
+  playSfx('shot');
+  playSfx('steel', { pitch, delay: 1.5 });
+});
 
 const pan = section('Pan');
 const PAN_ID = SFX_IDS[0]!;
