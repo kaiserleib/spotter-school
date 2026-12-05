@@ -25,17 +25,17 @@ Wave 5  T25 pwa, icon, readme, deploy check   ∥   T26 e2e + perf
 | ID | Title | Depends on | Status |
 |---|---|---|---|
 | T00 | Scaffold, contracts, module stubs | — | done |
-| T01 | The solver | T00 | todo |
-| T02 | Reticles and plate geometry | T00 | todo |
-| T03 | The scheduler | T00 | todo |
-| T04 | Save data: profiles, memory, progress, streak | T00 | todo |
-| T05 | Art kit: plates, patches, range, keys, marks, icons | T00 | todo |
-| T06 | Mirage: his sprites and everything he says | T00 | todo |
-| T07 | Sound effects | T00 | todo |
-| T08 | Music: the menu song and the wind | T00 | todo |
-| T09 | Menu theme: panels, buttons, logo, the dawn range | T00 | todo |
-| T10 | The number pad widget | T00 | todo |
-| T11 | The dope card: table, strip and the printed page | T00 | todo |
+| T01 | The solver | T00 | done |
+| T02 | Reticles and plate geometry | T00 | done |
+| T03 | The scheduler | T00 | done |
+| T04 | Save data: profiles, memory, progress, streak | T00 | done |
+| T05 | Art kit: plates, patches, range, keys, marks, icons | T00 | done |
+| T06 | Mirage: his sprites and everything he says | T00 | done |
+| T07 | Sound effects | T00 | done |
+| T08 | Music: the menu song and the wind | T00 | done |
+| T09 | Menu theme: panels, buttons, logo, the dawn range | T00 | done |
+| T10 | The number pad widget | T00 | done |
+| T11 | The dope card: table, strip and the printed page | T00 | done |
 | T12 | The shot: asking, flying, grading | T01, T02 | todo |
 | T13 | The question maker | T01, T02, T03 | todo |
 | T14 | The view through the scope | T02, T05 | todo |
