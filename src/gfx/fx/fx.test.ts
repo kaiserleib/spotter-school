@@ -2,6 +2,7 @@ import type { GameEvents } from '../../engine/events';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createRng } from '../../engine/rng';
 import { createGame, createHeadlessGame, type Game } from '../../game/game';
+import { juiceModule } from '../../game/juice';
 import { MODULES, SIM_MODULES } from '../../game/modules';
 import { startRun } from '../../game/lesson';
 import { platform, setPlatform, type HapticKind } from '../../platform';
@@ -215,22 +216,28 @@ describe('ScorePopups', () => {
 });
 
 describe('Fx reactions', () => {
-  it('a right decision: a ring, sparks and a light haptic', () => {
+  it("leaves the app's own events to the juice module: no stand-in reaction", () => {
     const log: string[] = [];
     const { w, fx } = setup(log);
     w.events.emit('questionGraded', RIGHT);
-    expect(countKind(fx.particles, PK.ring)).toBe(1);
-    expect(countKind(fx.particles, PK.spark)).toBe(5);
-    expect(log).toEqual(['haptic light']);
+    w.events.emit('questionGraded', WRONG);
+    w.events.emit('questionGraded', { ...WRONG, flown: false });
+    w.events.emit('shotFired', { tof: 1, range: 500 });
+    w.events.emit('shotLanded', { hit: true, x: 0, y: 0, range: 500 });
+    w.events.emit('shotLanded', { hit: false, x: 1, y: 0, range: 500 });
+    expect(fx.particles.count).toBe(0);
+    expect(fx.shake.active).toBe(false);
+    expect(log).toEqual([]);
   });
 
-  it('a wrong decision: shards, a ring and a short hitstop', () => {
-    const log: string[] = [];
-    const { w, fx } = setup(log);
-    w.events.emit('questionGraded', WRONG);
-    expect(countKind(fx.particles, PK.shard)).toBe(6);
+  it('ring, sparks and shards spawn what they say', () => {
+    const { fx } = setup();
+    fx.ring(120, 116, RAMP.gold, 2, 60);
+    fx.sparks(5, 120, 116, 0, Math.PI, RAMP.white);
+    fx.shards(6, 120, 116, RAMP.steel);
     expect(countKind(fx.particles, PK.ring)).toBe(1);
-    expect(log).toEqual(['hitstop 0.06']);
+    expect(countKind(fx.particles, PK.spark)).toBe(5);
+    expect(countKind(fx.particles, PK.shard)).toBe(6);
   });
 
   it('scoreChanged: a +N popup; none for zero', () => {
@@ -256,8 +263,9 @@ describe('Fx reactions', () => {
   it('a flood of events never overflows the pool', () => {
     const { w, fx } = setup();
     for (let i = 0; i < 400; i++) {
-      w.events.emit('questionGraded', RIGHT);
-      w.events.emit('questionGraded', WRONG);
+      w.events.emit('shake', { mag: 3, dur: 0.2 });
+      fx.sparks(5, 120, 116, 0, Math.PI, RAMP.white);
+      fx.shards(6, 120, 116, RAMP.steel);
     }
     expect(fx.particles.count).toBeLessThanOrEqual(PARTICLE_CAPACITY);
     expect(fx.particles.dropped).toBeGreaterThan(0);
@@ -268,8 +276,12 @@ describe('Fx reactions', () => {
   it('detach stops reacting', () => {
     const { w, fx } = setup();
     fx.detach();
-    w.events.emit('questionGraded', WRONG);
-    expect(fx.particles.count).toBe(0);
+    w.events.emit('shake', { mag: 2, dur: 0.2 });
+    w.events.emit('toast', { text: 'HELLO' });
+    w.events.emit('scoreChanged', { score: 10, delta: 10, x: 50, y: 60 });
+    expect(fx.shake.active).toBe(false);
+    expect(fx.toasts.visible).toBe(false);
+    expect(fx.popups.count).toBe(0);
   });
 });
 
@@ -313,8 +325,9 @@ describe('drawing', () => {
       circle: () => void calls.circle++,
     } as unknown as Renderer;
     const { w, fx } = setup();
-    w.events.emit('questionGraded', RIGHT);
-    w.events.emit('questionGraded', WRONG);
+    fx.ring(120, 116, RAMP.gold, 2, 60, 0.25);
+    fx.sparks(5, 120, 116, 0, Math.PI, RAMP.white);
+    fx.shards(6, 120, 116, RAMP.steel);
     w.events.emit('scoreChanged', { score: 10, delta: 10, x: 50, y: 60 });
     w.events.emit('toast', { text: 'HELLO' });
     for (let i = 0; i < 8; i++) fx.update(DT);
@@ -326,10 +339,13 @@ describe('drawing', () => {
   });
 });
 
-// A scripted player that keeps pressing, with graded decisions arriving as the table's would.
+const HIT: GameEvents['shotLanded'] = { hit: true, x: 0, y: 0, range: 500 };
+const MISS: GameEvents['shotLanded'] = { hit: false, x: 1, y: 0, range: 500 };
+
+// A scripted player that keeps pressing, with shots landing as the shot module's would.
 function drive(g: Game, t: number): void {
   g.world.input.cmd = t % 45 === 0 ? 'next' : null;
-  if (t % 30 === 0) g.world.events.emit('questionGraded', t % 60 === 0 ? WRONG : RIGHT);
+  if (t % 30 === 0) g.world.events.emit('shotLanded', t % 60 === 0 ? MISS : HIT);
 }
 
 function snapshot(g: Game): string {
@@ -353,7 +369,11 @@ describe('fx never changes the sim', () => {
   });
 
   it('1200 ticks with fx attached match a headless run exactly', () => {
-    const withFx = createGame({ seed: 'determinism', modules: [...SIM_MODULES, fxModule] });
+    // With juice too: it is what turns the shot's events into sparks and shakes.
+    const withFx = createGame({
+      seed: 'determinism',
+      modules: [...SIM_MODULES, fxModule, juiceModule],
+    });
     const headless = createHeadlessGame({ seed: 'determinism' });
     const fx = fxFor(withFx.world);
     expect(fx).toBeDefined();

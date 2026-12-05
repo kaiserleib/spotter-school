@@ -2,6 +2,7 @@ import {
   BLUE,
   CHROME,
   CYAN,
+  GOLD,
   MAGENTA,
   MINT,
   ORANGE,
@@ -43,6 +44,7 @@ export const RAMP = {
   chrome: 8,
   steel: 9,
   white: 10,
+  gold: 11,
 } as const;
 export type RampId = (typeof RAMP)[keyof typeof RAMP];
 
@@ -56,7 +58,7 @@ export const HUE_RAMPS: readonly RampId[] = [
   RAMP.violet,
 ];
 
-// Same order as RAMP (white is appended below).
+// Same order as RAMP (white and gold are appended below).
 const SOURCES: readonly ColorRamp[] = [
   PINK,
   ORANGE,
@@ -75,6 +77,7 @@ const STEPS = 4;
 const COLORS: readonly (readonly string[])[] = [
   ...SOURCES.map((r) => [r.hot, r.light, r.base, r.dark]),
   [WHITE, WHITE, CHROME.hot, CHROME.light],
+  [GOLD.hot, GOLD.light, GOLD.base, GOLD.dark],
 ];
 
 /** Index of a palette ramp in the color table (white when it isn't one of the ramps). */

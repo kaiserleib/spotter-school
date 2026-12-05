@@ -1,5 +1,5 @@
 import { CanvasRenderer } from '../../src/gfx/canvasRenderer';
-import { Fx } from '../../src/gfx/fx';
+import { Fx, RAMP } from '../../src/gfx/fx';
 import { DUSK } from '../../src/gfx/palette';
 import { WORLD_H, WORLD_W } from '../../src/sim/types';
 import { createWorld, type World } from '../../src/sim/world';
@@ -7,43 +7,26 @@ import { el, pixelCanvas, registerGallerySection } from '../galleryRegistry';
 
 const DT = 1 / 60;
 
-/** Each button fires the events a gameplay module would; `n` counts presses to vary them. */
-const ACTIONS: readonly (readonly [string, (w: World, n: number) => void])[] = [
+/** Each button fires what a gameplay module would; `n` counts presses to vary them. */
+const ACTIONS: readonly (readonly [string, (w: World, fx: Fx, n: number) => void])[] = [
+  ['sparks', (_w, fx) => fx.sparks(6, 120, 116, -Math.PI / 2, Math.PI, RAMP.white, 70)],
+  ['gold sparks', (_w, fx) => fx.sparks(12, 120, 116, Math.PI / 2, 0.8, RAMP.gold, 110)],
+  ['ring', (_w, fx) => fx.ring(120, 116, RAMP.gold, 2, 60, 0.25)],
+  ['shards', (_w, fx) => fx.shards(6, 120, 116, RAMP.steel)],
   [
-    'right',
-    (w, n) => {
-      w.events.emit('questionGraded', {
-        kind: 'dope',
-        right: true,
-        cause: null,
-        items: [],
-        flown: true,
-      });
-      w.events.emit('scoreChanged', { score: 0, delta: [2, 5, 10][n % 3]!, x: 120, y: 160 });
-    },
-  ],
-  [
-    'wrong',
-    (w) => {
-      w.events.emit('questionGraded', {
-        kind: 'dope',
-        right: false,
-        cause: 'elev',
-        items: [],
-        flown: true,
-      });
-      w.events.emit('shake', { mag: 3, dur: 0.25 });
-    },
+    'xp',
+    (w, _fx, n) =>
+      w.events.emit('scoreChanged', { score: 0, delta: [2, 5, 10][n % 3]!, x: 120, y: 160 }),
   ],
   ['shake', (w) => w.events.emit('shake', { mag: 3, dur: 0.5 })],
-  ['toast', (w, n) => w.events.emit('toast', { text: `TOAST ${n + 1}` })],
+  ['toast', (w, _fx, n) => w.events.emit('toast', { text: `TOAST ${n + 1}` })],
 ];
 
 registerGallerySection('FX', (root, g) => {
   root.append(
     el('p', {
       class: 'label',
-      text: 'Every fx reaction, fired by hand. Shake moves the whole playfield; toasts stay put.',
+      text: "The generic fx, fired by hand (the app's own reactions are under Juice). Shake moves the whole playfield; toasts stay put.",
     }),
   );
   const w = createWorld({ seed: 'gallery' });
@@ -55,7 +38,7 @@ registerGallerySection('FX', (root, g) => {
   ACTIONS.forEach(([name, fire]) => {
     let n = 0;
     const b = el('button', { text: name });
-    b.addEventListener('click', () => fire(w, n++));
+    b.addEventListener('click', () => fire(w, fx, n++));
     bar.append(b);
   });
 
