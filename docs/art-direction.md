@@ -72,7 +72,7 @@ Drawn by `src/game/scopeview` in playfield coordinates on the hi-res layer, back
 2. **Far hills**: two flat silhouettes in `SAGE.dark` and `SAGE.base`, their profile from a seeded noise so each question's backdrop differs a little. They sit behind the plate and pan with the aim at the image's scale.
 3. **Ground**: `SAND.base` below the horizon with a few `SAND.dark` streaks; a `SAND.dark` berm behind the plate.
 4. **The plate**: `PLATE.light` with a 1-device-px `PLATE.outline` edge and a `PLATE.base` shade strip on its right and bottom, on a `RUST.dark` stand (a post one tenth of the plate's width). It swings on a hit: rotates up to 6° about its top and settles over 0.8 s.
-5. **A wind flag** beside the stand, 1.2 mils to the side: a pole and a triangular flag in `ALERT.base`, hanging at an angle that follows the called wind's speed and pointing downwind. Limp when no wind is called.
+5. **A wind flag** beside the stand, 1.2 mils to the side: a pole and a triangular flag in `RUST.base`, hanging at an angle that follows the called wind's speed and pointing downwind. Limp when no wind is called.
 6. **Mirage shimmer**: thin horizontal bands of the image displaced sideways by up to 0.02 mil, drifting with the wind. Subtle; off at low power.
 7. **The trace and the impact**: the bullet's trace is a faint `PAPER.hot` arc rising and dropping into the impact point over the flight; a hit leaves a grey splash dot and a short white flash on the plate; a miss throws a `SAND.light` dust puff that hangs for 0.6 s.
 8. **The reticle**: `INK`, drawn last and never panned (it is the centre of the scope). Then a soft dark vignette ring just inside the edge.
