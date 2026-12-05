@@ -13,6 +13,16 @@ export * from './results';
 export * from './settings';
 export { applySettings } from './applySettings';
 export { debugSave } from './debugSaves';
-export { drawLogo, logoCanvas, logoLines, LOGO_SCALE } from './logo';
+export {
+  drawLogo,
+  logoCanvas,
+  logoDotLit,
+  logoLayout,
+  logoLines,
+  logoWidth,
+  LOGO_SCALE,
+  type LogoLayout,
+} from './logo';
+export { backdropLayout, RANGE_H } from './backdrop';
 export { bindWasdNav, wasdNav } from './keys';
 export { GAME_NAME, GAME_TITLE, GAME_VERSION, PRIVACY_URL } from '../config';
