@@ -1,0 +1,231 @@
+// What the pad is, for the step on screen: which keys, which of them are live, and what
+// the entry line says. Pure: reads the world, never writes it.
+import { CLOCK_VALUE_NAMES } from '../../content/grading';
+import { TIMING } from '../../content/timing';
+import { formatAngle, toUnit } from '../../optics';
+import type { AngleUnit, Cmd, MissCause, Said, Shot, StepKind, Truth } from '../../sim/types';
+import type { World } from '../../sim/world';
+import { PAD_SIDE_CMD, padLayout, type PadKey, type PadState } from '../../ui/pad';
+
+/** A step being asked, or one of the two waits: nothing live, or only NEXT. */
+export type PadKind = StepKind | 'wait' | 'next';
+
+/** Option order is the contract with the shot module: `opt0` is LEFT (-1), `opt1` RIGHT (1). */
+export const CLOCK_HOLD_OPTIONS: readonly string[] = ['HOLD LEFT', 'HOLD RIGHT'];
+
+export interface PadMode {
+  kind: PadKind;
+  keys: PadKey[];
+  /** Keys in the layout that do nothing now: drawn dimmed. */
+  disabled: Set<Cmd>;
+  /** Keys in the layout that are not disabled. */
+  live: Set<Cmd>;
+  enterLabel: PadState['enterLabel'];
+  /** The L/R key shows the side picked (a `windTyped` step). */
+  sideLive: boolean;
+  /** How many option keys there are; 0 on the number layout. */
+  options: number;
+}
+
+const DIGITS: readonly Cmd[] = ['d0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9'];
+export const OPT_CMDS: readonly Cmd[] = ['opt0', 'opt1', 'opt2', 'opt3'];
+
+/** A wrong answer's feedback can be skipped: ENTER reads NEXT. */
+export function nextLive(shot: Shot): boolean {
+  return (
+    shot.phase === 'feedback' &&
+    shot.grade !== null &&
+    !shot.grade.right &&
+    shot.phaseT >= TIMING.feedbackWrongMin
+  );
+}
+
+export function padKindOf(shot: Shot): PadKind {
+  if (shot.phase === 'ask' && shot.q) return shot.q.steps[shot.step] ?? 'wait';
+  return nextLive(shot) ? 'next' : 'wait';
+}
+
+/** CARD does something only in a peek string, while a step is being asked. */
+export function cardLive(w: World): boolean {
+  return w.lesson.spec.kind === 'peek' && w.shot.phase === 'ask';
+}
+
+export function buildMode(kind: PadKind, card: boolean): PadMode {
+  const choice = kind === 'clockValue' || kind === 'clockHold';
+  const keys = padLayout(
+    choice
+      ? { type: 'options', labels: kind === 'clockValue' ? CLOCK_VALUE_NAMES : CLOCK_HOLD_OPTIONS }
+      : { type: 'number' },
+  );
+  const disabled = new Set<Cmd>();
+  if (kind === 'wait' || kind === 'next') {
+    for (const k of keys) if (kind === 'wait' || k.cmd !== 'enter') disabled.add(k.cmd);
+  } else {
+    if (!card) disabled.add('card');
+    if (kind === 'windHold') {
+      for (const d of DIGITS) disabled.add(d);
+      disabled.add('dot');
+      disabled.add('back');
+    }
+    if (kind === 'range') disabled.add('dot');
+    if (!choice && kind !== 'windTyped') disabled.add(PAD_SIDE_CMD);
+  }
+  const live = new Set<Cmd>();
+  let options = 0;
+  for (const k of keys) {
+    if (!disabled.has(k.cmd)) live.add(k.cmd);
+    if (k.kind === 'option') options++;
+  }
+  return {
+    kind,
+    keys,
+    disabled,
+    live,
+    enterLabel: kind === 'next' ? 'NEXT' : kind === 'windHold' ? 'SEND' : 'ENTER',
+    sideLive: kind === 'windTyped',
+    options,
+  };
+}
+
+// --- The entry line ---
+
+export interface EntryText {
+  label: string;
+  /** What is typed, or what was said. */
+  value: string;
+  /** `L` or `R` before the value; '' for none. */
+  prefix: string;
+  /** The unit at the right edge; '' for none. */
+  suffix: string;
+  /** After a wrong answer: the right value; '' otherwise. */
+  truth: string;
+  caret: boolean;
+  /** `value` is `shot.entry` and `prefix` is `shot.side`, as they are this frame. */
+  typing: boolean;
+}
+
+export const STEP_LABELS: Readonly<Record<StepKind, string>> = {
+  elev: 'ELEVATION',
+  windTyped: 'HOLD',
+  reading: 'READING',
+  range: 'RANGE',
+  clockValue: 'WIND VALUE',
+  clockHold: 'HOLD WHICH WAY',
+  windHold: 'HOLD AND SEND',
+};
+
+const ANGLE_SUFFIX: Readonly<Record<AngleUnit, string>> = { mil: 'MIL', moa: 'MOA' };
+const SIDE_NAMES = ['LEFT', 'NONE', 'RIGHT'] as const;
+
+export const sideLetter = (side: number): string => (side < 0 ? 'L' : side > 0 ? 'R' : '');
+
+function suffixFor(w: World, step: StepKind): string {
+  if (step === 'range') return w.rifle.system === 'imperial' ? 'YD' : 'M';
+  if (step === 'clockValue' || step === 'clockHold' || step === 'windHold') return '';
+  return ANGLE_SUFFIX[w.rifle.scope.unit];
+}
+
+/** A reading is graded to a twentieth of a mil, finer than the click: two places in both units. */
+const formatReading = (mils: number, unit: AngleUnit): string => toUnit(mils, unit).toFixed(2);
+
+/** One answer as the entry line shows it, without its side; '' while unanswered (NaN). */
+function valueText(step: StepKind, a: Said | Truth, unit: AngleUnit): string {
+  switch (step) {
+    case 'elev':
+      return Number.isFinite(a.elev) ? formatAngle(a.elev, unit) : '';
+    case 'windTyped':
+    case 'windHold':
+      return Number.isFinite(a.wind) ? formatAngle(Math.abs(a.wind), unit) : '';
+    case 'reading':
+      return Number.isFinite(a.reading) ? formatReading(a.reading, unit) : '';
+    case 'range':
+      return Number.isFinite(a.range) ? String(Math.round(a.range)) : '';
+    case 'clockValue':
+      return CLOCK_VALUE_NAMES[a.clockValue] ?? '';
+    case 'clockHold':
+      return Number.isFinite(a.clockHold) ? (SIDE_NAMES[Math.sign(a.clockHold) + 1] as string) : '';
+  }
+}
+
+const isWind = (step: StepKind): boolean => step === 'windTyped' || step === 'windHold';
+
+/** The step a miss was about, when the question has it. */
+function stepForCause(steps: readonly StepKind[], cause: MissCause): StepKind | null {
+  const has = (s: StepKind): StepKind | null => (steps.includes(s) ? s : null);
+  switch (cause) {
+    case 'range':
+      return has('range');
+    case 'elev':
+      // A whole shot that lands high or low was ranged wrong.
+      return has('elev') ?? has('range');
+    case 'wind':
+    case 'windSide':
+      return has('windTyped') ?? has('windHold');
+    case 'reading':
+      return has('reading');
+    case 'clockValue':
+      return has('clockValue');
+    case 'clockHold':
+      return has('clockHold');
+    case 'time':
+      return null;
+  }
+}
+
+/**
+ * The step the entry line is about: the one being asked; in flight and feedback the last
+ * one answered, or after a miss the one that was off.
+ */
+export function shownStep(shot: Shot): StepKind | null {
+  const q = shot.q;
+  if (!q || shot.phase === 'idle' || q.steps.length === 0) return null;
+  const at = q.steps[Math.min(Math.max(shot.step, 0), q.steps.length - 1)] as StepKind;
+  if (shot.phase !== 'feedback') return at;
+  const g = shot.grade;
+  if (!g || g.right || !g.cause) return at;
+  return stepForCause(q.steps, g.cause) ?? at;
+}
+
+/** Fills `out` with what the entry line says now. Call when the step or the phase changes. */
+export function entryText(w: World, out: EntryText): EntryText {
+  const shot = w.shot;
+  const step = shownStep(shot);
+  out.label = out.value = out.prefix = out.suffix = out.truth = '';
+  out.caret = out.typing = false;
+  if (!step) return out;
+  const unit = w.rifle.scope.unit;
+  out.label = STEP_LABELS[step];
+  out.suffix = suffixFor(w, step);
+  if (shot.phase === 'ask') {
+    out.typing = step === 'elev' || step === 'windTyped' || step === 'reading' || step === 'range';
+    out.caret = out.typing;
+    if (out.typing) {
+      out.value = shot.entry;
+      if (step === 'windTyped') out.prefix = sideLetter(shot.side);
+    }
+    return out;
+  }
+  const g = shot.phase === 'feedback' ? shot.grade : null;
+  const said = g ? g.said : shot.said;
+  out.value = valueText(step, said, unit);
+  if (isWind(step) && out.value !== '') {
+    // A typed zero still has the side that was picked.
+    out.prefix = sideLetter(said.wind) || (step === 'windTyped' ? sideLetter(shot.side) : '');
+  }
+  if (g && !g.right) {
+    const t = valueText(step, g.truth, unit);
+    const side = isWind(step) ? sideLetter(g.truth.wind) : '';
+    out.truth = side ? `${side} ${t}` : t;
+  }
+  return out;
+}
+
+export const emptyEntryText = (): EntryText => ({
+  label: '',
+  value: '',
+  prefix: '',
+  suffix: '',
+  truth: '',
+  caret: false,
+  typing: false,
+});

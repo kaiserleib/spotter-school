@@ -141,7 +141,8 @@ export interface PadState {
   disabled: ReadonlySet<Cmd>;
   /** What the L/R key shows: `L` (-1), `R` (1), or a dimmed `L/R` (0). */
   side: -1 | 0 | 1;
-  enterLabel: 'ENTER' | 'SEND';
+  /** `NEXT` has no glyph: it is drawn as the word. */
+  enterLabel: 'ENTER' | 'SEND' | 'NEXT';
 }
 
 const DISABLED_ALPHA = 0.4;
@@ -162,7 +163,10 @@ function keyLabel(k: PadKey, s: PadState): string {
 }
 
 function keySprite(k: PadKey, s: PadState): string | undefined {
-  if (k.kind === 'enter') return s.enterLabel === 'SEND' ? 'key_send' : 'key_enter';
+  if (k.kind === 'enter') {
+    if (s.enterLabel === 'NEXT') return undefined;
+    return s.enterLabel === 'SEND' ? 'key_send' : 'key_enter';
+  }
   return k.sprite;
 }
 
