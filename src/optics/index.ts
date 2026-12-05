@@ -1,9 +1,11 @@
 // Angles, subtension and reticles. Pure, except `drawReticle`, which only draws.
 //
-// The arithmetic here is final. STUB (T02 fills the rest): `buildReticle` returns only the
-// crosshair, and `drawReticle` draws only that.
+// Marks are generated from the pattern tables in `src/content/reticles.ts`, never listed.
 import { CLICK, patternById } from '../content/reticles';
+import type { PatternDef } from '../content/reticles';
 import type { AngleUnit, PatternId, Scope, UnitSystem } from '../sim/types';
+
+export { plateContains, platePath } from './plate';
 
 /** One minute of angle in mils. */
 export const MIL_PER_MOA = (Math.PI / 10800) * 1000;
@@ -57,19 +59,137 @@ export function reticleScale(scope: Scope, zoom: 1 | 2): number {
   return scope.plane === 'sfp' && zoom === 1 ? 2 : 1;
 }
 
-/** A piece of a reticle. Coordinates in the pattern's own unit, +x right, +y UP. */
+/**
+ * Context px per unit of the scope's pattern at this power, given the image's px per mil
+ * at the same power. This is `ReticleView.pxPerUnit`.
+ */
+export function reticleUnitScale(scope: Scope, zoom: 1 | 2, pxPerMil: number): number {
+  return pxPerMil * toMils(1, scope.unit) * reticleScale(scope, zoom);
+}
+
+/**
+ * A piece of a reticle. Coordinates in the pattern's own unit, +x right, +y UP. A label's
+ * point is the middle of its text. `tree` marks a wind dot, which `view.minPx` may drop.
+ */
 export type Mark =
   | { type: 'line'; x1: number; y1: number; x2: number; y2: number; heavy: boolean }
-  | { type: 'dot'; x: number; y: number; d: number }
+  | { type: 'dot'; x: number; y: number; d: number; tree?: boolean }
   | { type: 'label'; x: number; y: number; text: string };
 
-/** STUB (T02): the crosshair only. */
+/** Fixed parts of every pattern, in each unit's own round numbers. */
+const FINE = {
+  mil: { gap: 0.1, centre: 0.05, treeDot: 0.06, label: 0.28 },
+  moa: { gap: 0.35, centre: 0.15, treeDot: 0.2, label: 1 },
+} as const;
+
+/** Posts run from `reach` to this many times `reach`. */
+const POST_REACH = 3;
+
+/** Height of a reticle number, in the pattern's unit (0.28 mil, 1 MOA). */
+export function reticleLabelHeight(unit: AngleUnit): number {
+  return FINE[unit].label;
+}
+
+// Steps are counted, not accumulated, so 0.2 × 15 is exactly 3.
+const snap = (v: number): number => Math.round(v * 1e6) / 1e6;
+const isMultiple = (v: number, of: number): boolean =>
+  of > 0 && Math.abs(v / of - Math.round(v / of)) < 1e-6;
+
+/** The four arms as unit directions: right, left, up, down. */
+const ARMS = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+] as const;
+
+function generate(p: PatternDef): Mark[] {
+  const f = FINE[p.unit];
+  const marks: Mark[] = [];
+  const steps = Math.round(p.reach / p.minor);
+  const labelOff = p.hash[2] / 2 + f.label * 0.9;
+
+  for (const [ax, ay] of ARMS) {
+    marks.push({
+      type: 'line',
+      x1: ax * f.gap,
+      y1: ay * f.gap,
+      x2: ax * p.reach,
+      y2: ay * p.reach,
+      heavy: false,
+    });
+    const top = ay === 1;
+    if (!top) {
+      marks.push({
+        type: 'line',
+        x1: ax * p.reach,
+        y1: ay * p.reach,
+        x2: ax * p.reach * POST_REACH,
+        y2: ay * p.reach * POST_REACH,
+        heavy: true,
+      });
+    }
+    for (let i = 1; i <= steps; i++) {
+      const d = snap(i * p.minor);
+      if (p.dot > 0) {
+        marks.push({ type: 'dot', x: ax * d, y: ay * d, d: p.dot });
+      } else {
+        const len = isMultiple(d, p.major)
+          ? p.hash[2]
+          : isMultiple(d, p.mid)
+            ? p.hash[1]
+            : p.hash[0];
+        // Perpendicular to the arm: (ay, ax) swaps the axes.
+        const hx = (Math.abs(ay) * len) / 2;
+        const hy = (Math.abs(ax) * len) / 2;
+        marks.push({
+          type: 'line',
+          x1: ax * d - hx,
+          y1: ay * d - hy,
+          x2: ax * d + hx,
+          y2: ay * d + hy,
+          heavy: false,
+        });
+      }
+      if (top || !isMultiple(d, p.numberEvery)) continue;
+      // A tree row carries its own number at each end, where the arm's would sit on its dots.
+      if (ay === -1 && p.treeRows.includes(d)) continue;
+      // Horizontal arms: above the arm, clear of any tree. Bottom arm: to its right.
+      marks.push({
+        type: 'label',
+        x: ax * d + Math.abs(ay) * labelOff,
+        y: ay * d + Math.abs(ax) * labelOff,
+        text: String(d),
+      });
+    }
+  }
+
+  marks.push({ type: 'dot', x: 0, y: 0, d: f.centre });
+
+  for (const drop of p.treeRows) {
+    const n = Math.floor(Math.min(p.reach, p.treeSpread * drop) / p.treeStep + 1e-6);
+    for (let i = -n; i <= n; i++) {
+      if (i === 0) continue;
+      marks.push({ type: 'dot', x: snap(i * p.treeStep), y: -drop, d: f.treeDot, tree: true });
+    }
+    if (n === 0) continue;
+    const end = snap(n * p.treeStep) + f.label * 1.2;
+    marks.push({ type: 'label', x: -end, y: -drop, text: String(drop) });
+    marks.push({ type: 'label', x: end, y: -drop, text: String(drop) });
+  }
+  return marks;
+}
+
+const cache = new Map<PatternId, Mark[]>();
+
+/** The pattern's marks. The same array every time: don't change it. */
 export function buildReticle(id: PatternId): Mark[] {
-  const reach = patternById(id).reach;
-  return [
-    { type: 'line', x1: -reach, y1: 0, x2: reach, y2: 0, heavy: false },
-    { type: 'line', x1: 0, y1: -reach, x2: 0, y2: reach, heavy: false },
-  ];
+  let marks = cache.get(id);
+  if (!marks) {
+    marks = generate(patternById(id));
+    cache.set(id, marks);
+  }
+  return marks;
 }
 
 export interface ReticleView {
@@ -83,19 +203,93 @@ export interface ReticleView {
   color: string;
   /** Width of a hairline, context units. */
   line: number;
+  /**
+   * Context units under which fine marks are left out (pass 0.75 device px): a wind dot
+   * narrower than this, and a number shorter than `LABEL_MIN` times it.
+   */
+  minPx?: number;
 }
 
-/** STUB (T02): draws lines only. */
-export function drawReticle(ctx: CanvasRenderingContext2D, id: PatternId, v: ReticleView): void {
-  ctx.save();
-  ctx.strokeStyle = v.color;
-  ctx.lineWidth = v.line;
+/** Digits in a system sans-serif stand about this much of the font size tall. */
+const CAP_HEIGHT = 0.72;
+
+/** A number needs a few times a dot's size before it is anything but a smudge. */
+const LABEL_MIN = 4;
+
+/** Whether the segment (pattern units, about the centre) comes within `r` of the centre. */
+function segmentNear(x1: number, y1: number, x2: number, y2: number, r: number): boolean {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len2 = dx * dx + dy * dy;
+  let t = len2 > 0 ? -(x1 * dx + y1 * dy) / len2 : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const px = x1 + t * dx;
+  const py = y1 + t * dy;
+  return px * px + py * py <= r * r;
+}
+
+function strokeLines(
+  ctx: CanvasRenderingContext2D,
+  marks: Mark[],
+  v: ReticleView,
+  heavy: boolean,
+): void {
+  const s = v.pxPerUnit;
+  const width = heavy ? v.line * 4 : v.line;
+  const r = (v.radius + width) / s;
+  ctx.lineWidth = width;
   ctx.beginPath();
-  for (const m of buildReticle(id)) {
-    if (m.type !== 'line') continue;
-    ctx.moveTo(v.cx + m.x1 * v.pxPerUnit, v.cy - m.y1 * v.pxPerUnit);
-    ctx.lineTo(v.cx + m.x2 * v.pxPerUnit, v.cy - m.y2 * v.pxPerUnit);
+  for (const m of marks) {
+    if (m.type !== 'line' || m.heavy !== heavy) continue;
+    if (!segmentNear(m.x1, m.y1, m.x2, m.y2, r)) continue;
+    ctx.moveTo(v.cx + m.x1 * s, v.cy - m.y1 * s);
+    ctx.lineTo(v.cx + m.x2 * s, v.cy - m.y2 * s);
   }
   ctx.stroke();
+}
+
+/**
+ * Draws a pattern centred on `(cx, cy)`, clipped to the scope's circle. Lines and dots are
+ * each one path; marks wholly outside the circle are not sent to the canvas at all.
+ */
+export function drawReticle(ctx: CanvasRenderingContext2D, id: PatternId, v: ReticleView): void {
+  const marks = buildReticle(id);
+  const s = v.pxPerUnit;
+  const minPx = v.minPx ?? 0;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(v.cx, v.cy, v.radius, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.strokeStyle = v.color;
+  ctx.fillStyle = v.color;
+  ctx.lineCap = 'butt';
+
+  strokeLines(ctx, marks, v, false);
+  strokeLines(ctx, marks, v, true);
+
+  ctx.beginPath();
+  for (const m of marks) {
+    if (m.type !== 'dot') continue;
+    const rad = (m.d * s) / 2;
+    if (m.tree && rad * 2 < minPx) continue;
+    if (Math.hypot(m.x, m.y) * s - rad > v.radius) continue;
+    const x = v.cx + m.x * s;
+    const y = v.cy - m.y * s;
+    ctx.moveTo(x + rad, y);
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+  }
+  ctx.fill();
+
+  const h = FINE[patternById(id).unit].label * s;
+  if (h >= minPx * LABEL_MIN) {
+    ctx.font = `${h / CAP_HEIGHT}px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const m of marks) {
+      if (m.type !== 'label') continue;
+      if (Math.hypot(m.x, m.y) * s - h > v.radius) continue;
+      ctx.fillText(m.text, v.cx + m.x * s, v.cy - m.y * s);
+    }
+  }
   ctx.restore();
 }
