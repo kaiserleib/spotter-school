@@ -44,10 +44,10 @@ Wave 5  T25 pwa, icon, readme, deploy check   ∥   T26 e2e + perf
 | T17 | The card strip in a string | T11 | done |
 | T18 | HUD: progress, misses, the stage clock, pause | T05 | done |
 | T19 | Juice: marks, the cease-fire, patch drop | T05, T07 | done |
-| T20 | The director: strings | T03, T12, T13, T16 | todo |
-| T21 | Menus and flow: title, course, results, pause | T03, T04, T09, T16 | todo |
-| T22 | Rifle and scope setup, and onboarding | T01, T02, T04, T09, T10 | todo |
-| T23 | The Dope Card and Stats screens | T01, T04, T09, T11 | todo |
+| T20 | The director: strings | T03, T12, T13, T16 | done |
+| T21 | Menus and flow: title, course, results, pause | T03, T04, T09, T16 | done |
+| T22 | Rifle and scope setup, and onboarding | T01, T02, T04, T09, T10 | done |
+| T23 | The Dope Card and Stats screens | T01, T04, T09, T11 | done |
 | T24 | Integration, bots and balance | all before | todo |
 | T25 | PWA, icon, README and deploy check | T24 | todo |
 | T26 | End-to-end tests and performance | T24 | todo |
