@@ -1,5 +1,5 @@
 import { measure } from '../font';
-import { HUES, VOID, WHITE } from '../palette';
+import { DUSK, GOLD, WHITE } from '../palette';
 import type { Renderer, TextOpts } from '../renderer';
 
 export const TOAST_TIME = 1.2;
@@ -60,9 +60,9 @@ export class Toasts {
     const w = Math.round(this.w * k);
     if (w < 2) return;
     const x = Math.round(cx - w / 2);
-    r.rect(x, TOAST_Y, w, TOAST_H, VOID.void);
-    r.rect(x, TOAST_Y, w, 1, HUES.pink);
-    r.rect(x, TOAST_Y + TOAST_H - 1, w, 1, HUES.cyan);
+    r.rect(x, TOAST_Y, w, TOAST_H, DUSK.dark);
+    r.rect(x, TOAST_Y, w, 1, GOLD.base);
+    r.rect(x, TOAST_Y + TOAST_H - 1, w, 1, GOLD.dark);
     if (k >= 1) r.text(this.text, cx, TOAST_Y + 3, TEXT_OPTS);
   }
 

@@ -5,7 +5,7 @@ import { WORLD_W } from '../../sim/types';
 import type { DrawLayer, System, World } from '../../sim/world';
 import type { Renderer } from '../renderer';
 import { requestHitstop } from './hitstop';
-import { PK, ParticlePool, RAMP, type RampId } from './particles';
+import { PK, ParticlePool, type RampId } from './particles';
 import { ScorePopups } from './popups';
 import { Shake } from './shake';
 import { Toasts } from './toasts';
@@ -40,10 +40,6 @@ function defaultHitstop(dur: number): void {
   requestHitstop(dur);
 }
 
-/** The centre of the scope (docs/design.md → "The screen"). */
-const HAND_X = 120;
-const HAND_Y = 116;
-
 /**
  * Listens to world events and draws the juice. Never writes world state and
  * never touches `world.rng`: it has its own rng, so having fx attached can't
@@ -74,9 +70,7 @@ export class Fx {
     this.clear();
     const ev = w.events;
     this.offs = [
-      // The game's own reactions (the juice ticket adds stamps and the rest in src/game/juice).
-      ev.on('questionGraded', this.onQuestionGraded),
-      // Generic.
+      // Generic only: the app's own reactions to its events live in src/game/juice.
       ev.on('scoreChanged', this.onScoreChanged),
       ev.on('shake', this.onShake),
       ev.on('hitstop', this.onHitstop),
@@ -171,20 +165,6 @@ export class Fx {
   }
 
   // Listeners copy what they need off the payload and never keep it.
-
-  private readonly onQuestionGraded = (p: GameEvents['questionGraded']): void => {
-    const x = HAND_X;
-    const y = HAND_Y;
-    if (p.right) {
-      this.ring(x, y, RAMP.yellow, 2, 60, 0.25);
-      this.sparks(5, x, y, -Math.PI / 2, Math.PI, RAMP.yellow, 70);
-      this.haptic('light');
-    } else {
-      this.shards(6, x, y, RAMP.steel);
-      this.ring(x, y, RAMP.pink, 3, 90, 0.3);
-      this.hitstop(0.06);
-    }
-  };
 
   private readonly onScoreChanged = (p: GameEvents['scoreChanged']): void => {
     if (p.delta > 0) this.popups.spawn(p.x, p.y, p.delta);
