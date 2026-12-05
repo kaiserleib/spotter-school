@@ -458,13 +458,16 @@ describe('coldBorePlan', () => {
     expect(new Set(plan.items).size).toBe(plan.items.length);
   });
 
-  it('caps the target at reviewMax but keeps every due item in the pool', () => {
+  it('with more due than a string holds, plans reviewMax of them: the longest overdue', () => {
     const m = createMemory();
     for (let i = 0; i < ITEM_COUNT; i++) learn(m, i, 2, TODAY);
     const passed = [1, 2, 3, 4];
+    expect(dueCount(m, passed, TODAY)).toBeGreaterThan(MAX);
+    const late = coldBorePlan(m, passed, TODAY).items.at(-1) as number;
+    m.due[late] = TODAY - 9;
     const plan = coldBorePlan(m, passed, TODAY);
-    expect(plan.items.length).toBeGreaterThan(MAX);
-    expect(plan.items).toHaveLength(dueCount(m, passed, TODAY));
+    expect(plan.items).toHaveLength(MAX);
+    expect(plan.items[0]).toBe(late);
     expect(plan.target).toBe(MAX);
   });
 

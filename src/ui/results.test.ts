@@ -195,6 +195,27 @@ describe('results model', () => {
 });
 
 describe('bonus lines', () => {
+  it('are the parts the director reports, clean stages included', () => {
+    const s = summary({
+      lessonId: 'match',
+      xp: 400,
+      bonuses: { done: XP.lessonDone, passed: 0, flawless: 0, coldBore: 0, cleanStages: 2 },
+    });
+    const d = input(createDefaultSave(), s);
+    d.result = { ...d.result, bonus: 0 };
+    expect(bonusLines(d, 'match')).toEqual([
+      `+${XP.lessonDone} DONE`,
+      `+${2 * XP.cleanStage} 2 CLEAN STAGES`,
+    ]);
+    // A string left early: the director awarded nothing, so nothing is claimed.
+    const left = summary({
+      completed: false,
+      xp: 400,
+      bonuses: { done: 0, passed: 0, flawless: 0, coldBore: 0, cleanStages: 1 },
+    });
+    expect(bonusLines({ ...d, summary: left }, 'match')).toEqual([`+${XP.cleanStage} CLEAN STAGE`]);
+  });
+
   it("never show bonuses the string's XP cannot hold", () => {
     // The wave-0 stub director earns nothing: only what the save added is listed.
     const d = input(createDefaultSave(), summary({ xp: 0 }));

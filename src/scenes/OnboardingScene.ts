@@ -122,7 +122,7 @@ export class OnboardingScene extends MenuScene {
   private cycle(id: string, dir: number): void {
     const f = SCOPE_FIELDS.find((s) => s.id === id);
     if (!f) return;
-    sfx('ui_confirm');
+    sfx('ui_select');
     this.draft = cycleChoice(f, this.draft, dir);
   }
 
@@ -154,19 +154,19 @@ export class OnboardingScene extends MenuScene {
     if (this.leaving) return;
     const id = it.id;
     if (id === 'next') {
-      sfx('ui_confirm');
+      sfx('ui_select');
       this.go(1);
     } else if (id === 'back') {
       this.back();
     } else if (id === 'custom' || id.startsWith('load-')) {
-      sfx('ui_confirm');
+      sfx('ui_select');
       this.load = id === 'custom' ? CUSTOM_LOAD : id.slice(5);
       this.go(2);
     } else if (id === 'zoom') {
       playSfx('zoom');
       this.zoom = this.zoom === 1 ? 2 : 1;
     } else if (id === 'done') {
-      sfx('ui_confirm');
+      sfx('ui_select');
       this.finish();
     } else {
       this.cycle(id, 1);

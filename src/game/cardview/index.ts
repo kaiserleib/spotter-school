@@ -17,7 +17,10 @@ export const CARD_SLIDE_TIME = 0.15;
 
 const COLD_BORE_UNIT = 0;
 
-/** The page for the string: by its unit, or in Cold Bore by the question on show. */
+/**
+ * The page for the string: by its unit, or in Cold Bore by the question on show. A whole
+ * shot turns from the formula to the dope when the range has been said.
+ */
 export function cardPage(w: World): CardStripPage {
   const unit = w.lesson.spec.unit;
   if (unit === COLD_BORE_UNIT) {
@@ -26,7 +29,11 @@ export function cardPage(w: World): CardStripPage {
     return kind === 'clock' ? 'clock' : 'dope';
   }
   if (unit >= 3 && unit <= 5) return 'formula';
-  return unit === 6 ? 'clock' : 'dope';
+  if (unit === 6) return 'clock';
+  // A whole shot is milled first, then held: each step gets the page it needs.
+  const s = w.shot;
+  if (s.q?.kind === 'whole' && s.q.steps[s.step] === 'range' && s.phase === 'ask') return 'formula';
+  return 'dope';
 }
 
 /** The range whose column is ringed on the dope page, or null. */
@@ -44,9 +51,13 @@ function correcting(w: World): boolean {
   return s.phase === 'feedback' && s.grade !== null && !s.grade.right;
 }
 
-/** The strip is wanted on screen (it may still be sliding in). */
+/**
+ * The strip is wanted on screen (it may still be sliding in). It waits for the first
+ * question, so Mirage's opening line is read in his own row, and steps aside for a
+ * correction; at every other time his words are drawn across the top instead.
+ */
 export function cardShown(w: World): boolean {
-  return w.lesson.cardOpen && !correcting(w);
+  return w.lesson.cardOpen && w.shot.q !== null && !correcting(w);
 }
 
 /**

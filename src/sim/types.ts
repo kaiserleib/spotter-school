@@ -313,6 +313,8 @@ export interface Lesson {
   stage: Stage;
   /** Cold Bore: how the first shot went; null until it is graded (and outside Cold Bore). */
   coldBore: boolean | null;
+  /** Cold Bore: planned items got right once so far (the HUD's bar); 0 elsewhere. */
+  cleared: number;
 }
 
 /** Why Mirage is speaking; the keys of the line table in `src/content/mirage.ts`. */

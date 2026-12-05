@@ -167,8 +167,11 @@ function typedStep(w: World, q: Question, step: StepKind, cmd: Cmd): void {
     const typed = Number(s.entry);
     if (!Number.isFinite(typed)) return;
     let value = typed;
-    if (step === 'range') s.said.range = value;
-    else if (step === 'elev') s.said.elev = value = toMils(typed, unit);
+    if (step === 'range') {
+      s.said.range = value;
+      // A whole shot: the turret is dialed for the range said, and the readout shows it.
+      if (q.kind === 'whole') s.dialed = roundToClick(w.solver.at(value).elev, unit);
+    } else if (step === 'elev') s.said.elev = value = toMils(typed, unit);
     else if (step === 'reading') s.said.reading = value = toMils(typed, unit);
     // `+ 0`: a zero hold to the left is 0, not -0.
     else s.said.wind = value = s.side * toMils(typed, unit) + 0;

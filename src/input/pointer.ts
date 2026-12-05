@@ -28,7 +28,7 @@ export function cssLengthToLogical(
 export type PointerPhase = 'down' | 'move' | 'up' | 'cancel';
 
 export interface InputSink {
-  /** Returns true when the pointer should be captured (it became the stick finger). */
+  /** Returns true when the pointer should be captured (a press: its drag keeps arriving). */
   handlePointer(
     type: PointerPhase,
     id: number,
@@ -46,7 +46,7 @@ export interface InputSink {
 export function bindDom(canvas: HTMLCanvasElement, sink: InputSink): () => void {
   const down = (e: PointerEvent): void => {
     if (sink.handlePointer('down', e.pointerId, e.pointerType, e.clientX, e.clientY)) {
-      // Capture keeps the stick finger's moves and up coming even if it slides off the canvas.
+      // Capture keeps a drag's moves and its up coming even if it slides off the canvas.
       try {
         canvas.setPointerCapture(e.pointerId);
       } catch {

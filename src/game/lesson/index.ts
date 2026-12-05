@@ -11,7 +11,13 @@ import { XP } from '../../content/xp';
 import type { GameEvents } from '../../engine/events';
 import type { Grade, MirageMood, Question } from '../../sim/types';
 import type { System, World } from '../../sim/world';
-import { FAIR_FALLBACK, matchQuestion, questionForItem, wholeQuestion } from '../drill';
+import {
+  FAIR_FALLBACK,
+  fairMillItems,
+  matchQuestion,
+  questionForItem,
+  wholeQuestion,
+} from '../drill';
 import { mirageSpeaking, missTexts } from '../mirage';
 import type { GameModule } from '../module';
 import { abandonQuestion, askQuestion } from '../shot';
@@ -43,6 +49,20 @@ export interface LessonSummary {
   /** The Match: stages finished, and the best stage's hits. */
   stages: number;
   bestStage: number;
+  /**
+   * The bonuses inside `xp`, as the director awarded them (XP each; `cleanStages` is a
+   * count). Absent on a summary made before the string had a director.
+   */
+  bonuses?: LessonBonuses;
+}
+
+export interface LessonBonuses {
+  done: number;
+  passed: number;
+  flawless: number;
+  coldBore: number;
+  /** The Match: stages shot clean, each worth `XP.cleanStage`. */
+  cleanStages: number;
 }
 
 /** A right answer draws a word from Mirage this often. */
@@ -105,6 +125,7 @@ interface Director {
   bestStage: number;
   /** Shots graded since the string started (not the ones `?t=` counted). */
   graded: number;
+  bonuses: LessonBonuses;
 }
 
 const directors = new WeakMap<World, Director>();
@@ -135,11 +156,18 @@ function newDirector(): Director {
     stages: 0,
     bestStage: 0,
     graded: 0,
+    bonuses: { done: 0, passed: 0, flawless: 0, coldBore: 0, cleanStages: 0 },
   };
 }
 
 function emitProgress(w: World): void {
   w.events.emit('lessonProgress', { counted: w.lesson.shots, target: w.lesson.spec.target });
+}
+
+/** Cold Bore ends at this many shots whatever is still to be got right. */
+function shotCap(w: World): number {
+  const spec = w.lesson.spec;
+  return spec.kind === 'review' ? LESSON_TARGETS.reviewMax : spec.target;
 }
 
 /** Mirage says a line that the next question must not cover until it has been read. */
@@ -162,14 +190,19 @@ export function startRun(w: World, startCounted = 0): void {
   directors.set(w, d);
   d.started = true;
 
-  let counted = Math.max(0, Math.floor(startCounted));
-  if (spec.target > 0) counted = Math.min(counted, spec.target - 1);
-  l.shots = counted;
-  l.hits = counted;
-
   // Cold Bore's spec arrives already narrowed to today's plan (`coldBoreSpec`); the table's
-  // own (a dev jump straight in) is used as it is.
+  // own (a dev jump straight in) is cut to a plan's length.
   d.pool = lessonPool(spec);
+  if (spec.kind === 'review' && d.pool.length > LESSON_TARGETS.reviewMax) {
+    d.pool.length = LESSON_TARGETS.reviewMax;
+  }
+  if (spec.ask === 'whole') {
+    // Plates this rifle can't be asked fairly are left out, so the fallback stays rare.
+    const fair = fairMillItems(w.solver);
+    const kept = d.pool.filter((i) => ITEMS[i]?.kind !== 'mill' || fair.includes(i));
+    // A pool whose plates are all unfair keeps them: the fallback covers it.
+    if (kept.some((i) => ITEMS[i]?.kind === 'mill')) d.pool = kept;
+  }
   d.review = reviewPool(w.memory, spec, w.today);
   for (let i = 0; i < d.pool.length; i++) {
     const item = d.pool[i] as number;
@@ -177,9 +210,20 @@ export function startRun(w: World, startCounted = 0): void {
     if (kind === 'mill') d.mills.push(item);
     else if (kind === 'call') d.calls.push(item);
   }
+
+  let counted = Math.max(0, Math.floor(startCounted));
+  if (spec.kind === 'review') counted = Math.min(counted, d.pool.length - 1);
+  else if (spec.target > 0) counted = Math.min(counted, spec.target - 1);
+  counted = Math.max(0, counted);
+  l.shots = counted;
+  l.hits = counted;
+  l.cleared = 0;
+
   if (spec.kind === 'review') {
-    d.cold = d.pool.slice();
+    // `?t=`: the first `counted` of the plan are taken as got right.
+    d.cold = d.pool.slice(counted);
     d.coldLeft = d.cold.length;
+    l.cleared = counted;
   }
   if (spec.kind === 'match') {
     l.stage.n = 1;
@@ -208,11 +252,12 @@ function finish(w: World, d: Director): void {
   const test = l.spec.kind === 'test';
   // Sitting down and leaving (END MATCH before a shot) earns nothing.
   if (d.graded > 0) {
-    let bonus: number = XP.lessonDone;
-    if (test) bonus += XP.testPassed;
-    if (l.shots >= FLAWLESS_SHOTS && l.hits === l.shots) bonus += XP.flawless;
-    if (l.coldBore === true) bonus += XP.coldBore;
-    addXp(w, bonus);
+    const b = d.bonuses;
+    b.done = XP.lessonDone;
+    if (test) b.passed = XP.testPassed;
+    if (l.shots >= FLAWLESS_SHOTS && l.hits === l.shots) b.flawless = XP.flawless;
+    if (l.coldBore === true) b.coldBore = XP.coldBore;
+    addXp(w, b.done + b.passed + b.flawless + b.coldBore);
   }
   w.phase = 'over';
   if (test) {
@@ -250,6 +295,7 @@ export function summarize(w: World, completed: boolean): LessonSummary {
     coldBore: l.coldBore,
     stages: d ? d.stages : 0,
     bestStage: d ? d.bestStage : 0,
+    bonuses: d ? { ...d.bonuses } : undefined,
   };
 }
 
@@ -317,11 +363,12 @@ function strike(w: World, d: Director): boolean {
 }
 
 /** Cold Bore: `item` has been right once. */
-function markCold(d: Director, item: number): void {
+function markCold(w: World, d: Director, item: number): void {
   for (let i = 0; i < d.cold.length; i++) {
     if (d.cold[i] === item) {
       d.cold[i] = COLD_DONE;
       d.coldLeft--;
+      w.lesson.cleared++;
       return;
     }
   }
@@ -354,7 +401,7 @@ function onQuestionGraded(w: World, e: GameEvents['questionGraded']): void {
       to,
     });
     if (g.right) {
-      if (kind === 'review') markCold(d, g.item);
+      if (kind === 'review') markCold(w, d, g.item);
     } else if (kind !== 'match') {
       // The Match draws fairly at random: nothing comes back on purpose.
       requeue(d.queue, g.item, d.asks, w.rng);
@@ -390,7 +437,10 @@ function endStage(w: World, d: Director): void {
   d.stages++;
   if (st.hits > d.bestStage) d.bestStage = st.hits;
   w.events.emit('stageOver', { n: st.n, hits: st.hits, shots: st.shots, clean });
-  if (clean) addXp(w, XP.cleanStage);
+  if (clean) {
+    d.bonuses.cleanStages++;
+    addXp(w, XP.cleanStage);
+  }
   // Mirage's `stage` lines all call a stage by its number, so the score is read out here
   // and he calls the next stage when the pause is over.
   w.events.emit('toast', { text: `STAGE ${st.n}: ${st.hits} OF ${STAGE.shots}` });
@@ -414,7 +464,8 @@ function onQuestionOver(w: World): void {
     if (l.stage.shots >= STAGE.shots) endStage(w, d);
     return;
   }
-  const capped = spec.target > 0 && l.shots >= spec.target;
+  const cap = shotCap(w);
+  const capped = cap > 0 && l.shots >= cap;
   if (capped || (spec.kind === 'review' && d.coldLeft <= 0)) {
     finish(w, d);
     return;
@@ -455,7 +506,7 @@ function nextQuestion(w: World, d: Director): Question | null {
 
   let q: Question;
   if (spec.kind === 'match') {
-    q = matchQuestion(w.solver, w.rng);
+    q = matchQuestion(w.solver, w.rng, d.mills);
   } else {
     const cold = spec.kind === 'review';
     const pool = cold ? coldPool(d) : d.pool;

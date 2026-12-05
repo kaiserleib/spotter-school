@@ -34,7 +34,7 @@ describe('PWA icons', () => {
     expect(square.w / mask.w).toBe(0.8);
     // Sprite pixels land at the same place relative to the scene.
     for (const [x, y] of [
-      [20, 16],
+      [32, 20],
       [32, 44],
     ] as const) {
       expect(hexAt(mask, x + 8, y + 8)).toBe(hexAt(square, x, y));
@@ -47,7 +47,7 @@ describe('PWA icons', () => {
   it('integer scales stay crisp pixel art', () => {
     const scene = renderScene(0);
     const img = renderIcon(192, 'square');
-    expect(hexAt(img, 3 * 20 + 2, 3 * 16 + 2)).toBe(hexAt(scene, 20, 16));
+    expect(hexAt(img, 3 * 32 + 2, 3 * 20 + 2)).toBe(hexAt(scene, 32, 20));
   });
 
   it('encodes a valid, deterministic PNG', () => {

@@ -19,6 +19,11 @@ export const GRADING = {
    * on the plate vertically, for the player's rifle.
    */
   fairRangeFrac: 0.04,
+  /**
+   * whole: a milling item is only put in a whole-shot pool when at least this share of
+   * its ranges are fair for the rifle (8 draws at 0.5 fall back one time in 256).
+   */
+  fairShareMin: 0.5,
   /** Gauge bars: the dimension that is not the tolerance, mils. */
   barLong: 1.2,
 } as const;

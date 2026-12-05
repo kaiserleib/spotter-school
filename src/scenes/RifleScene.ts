@@ -507,7 +507,7 @@ export class RifleScene extends MenuScene {
   protected override adjust(it: MenuItem, dx: number): void {
     const f = this.rows[this.rowIndex(it.id)];
     if (f?.kind !== 'choice') return;
-    sfx('ui_confirm');
+    sfx('ui_select');
     this.setField(f, cycleChoice(f, this.draft, dx));
   }
 
@@ -519,7 +519,7 @@ export class RifleScene extends MenuScene {
     } else if (id === 'keep' || id === 'back') {
       this.back();
     } else if (id === 'save' || id === 'discard') {
-      sfx('ui_confirm');
+      sfx('ui_select');
       const then = this.pending;
       this.pending = null;
       this.setMode('list');
@@ -531,16 +531,16 @@ export class RifleScene extends MenuScene {
     } else if (id.startsWith('tab-')) {
       const i = Number(id.slice(4));
       if (i === this.slot) return;
-      sfx('ui_confirm');
+      sfx('ui_select');
       this.attempt(() => this.openSlot(i));
     } else if (id === 'delete') {
-      sfx('ui_confirm');
+      sfx('ui_select');
       if (this.deleteT <= 0) this.deleteT = DELETE_ARM;
       else if (deleteProfile(this.slot)) this.load();
     } else {
       const f = this.rows[this.rowIndex(id)];
       if (!f) return;
-      sfx('ui_confirm');
+      sfx('ui_select');
       if (f.kind === 'choice') this.setField(f, cycleChoice(f, this.draft));
       else this.openPad(f);
     }

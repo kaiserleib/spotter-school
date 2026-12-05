@@ -183,10 +183,10 @@ function passedItems(passedUnits: readonly number[]): number[] {
 }
 
 /**
- * Cold Bore as it should run now: every due item of the passed units (unit numbers), padded
- * up to `reviewMin` with the weakest of the rest. `target` is the item count clamped to
- * `reviewMin..reviewMax`; the director ends the string when each item has been right once
- * or `reviewMax` shots have been fired.
+ * Cold Bore as it should run now: the due items of the passed units (unit numbers; at most
+ * `reviewMax` of them, the longest overdue first), padded up to `reviewMin` with the weakest
+ * of the rest. `target` is the item count; the director ends the string when each item has
+ * been right once or `reviewMax` shots have been fired.
  */
 export function coldBorePlan(
   m: Memory,
@@ -194,7 +194,16 @@ export function coldBorePlan(
   today: number,
 ): { items: number[]; target: number } {
   const all = passedItems(passedUnits);
-  const items = all.filter((i) => isDue(m, i, today));
+  let items = all.filter((i) => isDue(m, i, today));
+  if (items.length > LESSON_TARGETS.reviewMax) {
+    // More is due than one string holds: the longest overdue first, then the weakest.
+    items = items
+      .sort(
+        (a, b) =>
+          (m.due[a] ?? 0) - (m.due[b] ?? 0) || (m.strength[a] ?? 0) - (m.strength[b] ?? 0) || a - b,
+      )
+      .slice(0, LESSON_TARGETS.reviewMax);
+  }
   const short = LESSON_TARGETS.reviewMin - items.length;
   if (short > 0) {
     // Weakest first. There is no last-seen day in Memory; among equal strengths the

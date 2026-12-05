@@ -45,8 +45,10 @@ function fake() {
 
 const layer = cardviewModule.layers![0]!;
 
-function world(lessonId: string): World {
+/** A string with a question already behind it (`fresh`: before the first one). */
+function world(lessonId: string, fresh = false): World {
   const w = createWorld({ lessonId });
+  if (!fresh) w.shot.q = question('dope');
   cardviewModule.init?.(w);
   return w;
 }
@@ -217,6 +219,19 @@ describe('the layer', () => {
     expect(drawn(world('u4-open'))).toEqual(strip(world('u4-open'), 'formula', null));
     expect(drawn(world('u6-open'))).toEqual(strip(world('u6-open'), 'clock', null));
     expect(stripY(drawn(world('u1-open')))).toBe(CARD_STRIP.y);
+  });
+
+  it('waits for the first question, then slides in: the opening line has the row', () => {
+    const w = world('u1-open', true);
+    expect(w.lesson.cardOpen).toBe(true);
+    expect(cardShown(w)).toBe(false);
+    w.time = 3;
+    expect(drawn(w)).toEqual([]);
+    ask(w, question('dope', 600, true));
+    expect(cardShown(w)).toBe(true);
+    expect(drawn(w)).toEqual([]);
+    w.time = 3 + CARD_SLIDE_TIME;
+    expect(stripY(drawn(w))).toBe(CARD_STRIP.y);
   });
 
   it('draws nothing when the card is shut', () => {

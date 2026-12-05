@@ -222,7 +222,7 @@ export class CardScene extends MenuScene {
       this.later(() => flow.title());
       return;
     }
-    sfx('ui_confirm');
+    sfx('ui_select');
     if (it.id === 'step') {
       this.step = nextStep(this.step);
       this.rows = cardRows(this.solver, CARD_FROM, CARD_TO, this.step);

@@ -3,9 +3,14 @@
 // lines with its own rng stream, and never writes the world.
 import { MIRAGE_LINE_WIDTH, MIRAGE_MAX_ROWS, wrapLine } from '../../content/mirage';
 import type { Rng } from '../../engine/rng';
-import type { Renderer, SpriteOpts } from '../../gfx/renderer';
+import { measure } from '../../gfx/font';
+import { DUSK, GOLD, PAPER } from '../../gfx/palette';
+import type { Renderer, SpriteOpts, TextOpts } from '../../gfx/renderer';
+import { WORLD_W } from '../../sim/types';
 import type { MirageMood } from '../../sim/types';
 import type { World } from '../../sim/world';
+import { cardShown } from '../cardview';
+import { hudLayout } from '../hud';
 import type { GameModule } from '../module';
 import { drawBubble, holdTime, lineLength, typedChars, typeTime } from './bubble';
 import { moodRows, usedFor, type UsedLines } from './lines';
@@ -251,9 +256,65 @@ export function drawMirageRow(
   drawBubble(r, rows, b.x, b.y, b.w, b.h, chars);
 }
 
+/**
+ * Where the words go while the card strip covers his row: one line across the top of the
+ * playfield. With a HUD band above, that is the free rows over the scope; with the HUD
+ * overlaid, just under it, across the scope's top cap (sky: nothing is read there).
+ */
+export const PROMPT_STRIP = { yBand: 3, yOverlay: 15, h: 13 } as const;
+const STRIP_PAD = 4;
+
+const stripText: TextOpts = { color: PAPER.hot, align: 'center', font: 'ui' };
+// The line is joined and measured once per change, not once per frame.
+let stripRows: readonly string[] = NO_ROWS;
+let stripChars = -1;
+let stripLine = '';
+
+function stripLineOf(rows: readonly string[], chars: number): string {
+  if (rows !== stripRows || chars !== stripChars) {
+    stripRows = rows;
+    stripChars = chars;
+    const full = rows.join(' ');
+    // A two-row remark that is too wide for the big font drops to the small one.
+    stripText.font = measure(full, 'ui') <= WORLD_W - 2 * STRIP_PAD ? 'ui' : 'small';
+    // Row breaks stand for spaces, which `chars` does not count.
+    let n = chars;
+    for (let i = 0; i + 1 < rows.length && n > (rows[i] as string).length; i++) {
+      n -= (rows[i] as string).length - 1;
+    }
+    stripLine = chars >= lineLength(rows) ? full : full.slice(0, Math.max(0, n));
+  }
+  return stripLine;
+}
+
+/** The words as one line in the strip at the top (see `PROMPT_STRIP`); `banded`: the HUD has its own band. */
+export function drawPromptStrip(
+  r: Renderer,
+  rows: readonly string[],
+  chars: number,
+  banded: boolean,
+): void {
+  const y = banded ? PROMPT_STRIP.yBand : PROMPT_STRIP.yOverlay;
+  r.rect(0, y, WORLD_W, PROMPT_STRIP.h, GOLD.dark);
+  r.rect(0, y + 1, WORLD_W, PROMPT_STRIP.h - 2, DUSK.dark);
+  const line = stripLineOf(rows, chars);
+  r.text(line, WORLD_W / 2, y + (stripText.font === 'ui' ? 3 : 4), stripText);
+}
+
+/** The card strip is over his row and the words have moved to the top. */
+export function promptOnTop(w: World): boolean {
+  const v = mirageView(w);
+  return cardShown(w) && v.rows.length > 0 && v.showing !== 'correction';
+}
+
 function draw(w: World, r: Renderer): void {
   const v = mirageView(w);
-  drawMirageRow(r, v.pose, v.frame, v.rows, v.chars);
+  if (promptOnTop(w)) {
+    drawMirageRow(r, v.pose, v.frame, NO_ROWS);
+    drawPromptStrip(r, v.rows, v.chars, hudLayout().topBand);
+  } else {
+    drawMirageRow(r, v.pose, v.frame, v.rows, v.chars);
+  }
 }
 
 export const mirageModule: GameModule = {
