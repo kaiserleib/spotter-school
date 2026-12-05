@@ -60,7 +60,8 @@ describe('key classification', () => {
   it('classifies actions', () => {
     expect(keyAction('KeyD')).toBe('move');
     expect(keyAction('Escape')).toBe('pause');
-    expect(keyAction('KeyP')).toBe('pause');
+    // P is SPLIT at the table.
+    expect(keyAction('KeyP')).toBeNull();
     expect(keyAction('Enter')).toBe('confirm');
     expect(keyAction('Space')).toBe('confirm');
     expect(keyAction('KeyQ')).toBeNull();

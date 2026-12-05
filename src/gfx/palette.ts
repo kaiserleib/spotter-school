@@ -91,6 +91,45 @@ export const CHROME = ramp5('#20244c', '#4a5078', '#9aa6c8', '#ccd4ec', '#f0f4ff
 /** Dull, unlit metal. */
 export const STEEL = ramp5('#18182c', '#343850', '#585e78', '#8088a0', '#b0b8c8');
 
+// --- Spotter School (docs/art-direction.md → Palette) ---
+/** Desert floor, berms, dust. */
+export const SAND = ramp5('#3c2810', '#906838', '#d0a868', '#e8cc98', '#f8ecc8');
+/** Brush and far hills. */
+export const SAGE = ramp5('#182818', '#385030', '#688058', '#98b080', '#c8dca8');
+/** Rock, target stands, buttons. */
+export const RUST = ramp5('#381008', '#782810', '#b84820', '#e07840', '#f8b888');
+/** Dawn sky. */
+export const SKY = ramp5('#102840', '#305878', '#68a0c0', '#a0cce0', '#d8f0f8');
+/** Painted steel plates. */
+export const PLATE = ramp5('#303840', '#788088', '#c0c8d0', '#e8eef0', '#f8f8f8');
+/** Trim, mastered rows, patches. */
+export const GOLD = ramp5('#402800', '#906000', '#d8a020', '#f8d058', '#fff4b8');
+/** Hi-vis orange. Misses only. */
+export const ALERT = ramp5('#582000', '#b84800', '#ff7010', '#ffa860', '#ffe0c0');
+/** Hits. */
+export const OKAY = ramp5('#084018', '#108830', '#30d058', '#88f098', '#d8ffd8');
+/** The dope card, keys, text. */
+export const PAPER = ramp5('#403828', '#a09070', '#e8dcc0', '#f8f0d8', '#fffff0');
+/** Mirage the tortoise. */
+export const SHELL = ramp5('#202810', '#405020', '#708838', '#a0b860', '#d0e098');
+/** Panels and menu backgrounds: the desert before sunrise. */
+export const DUSK = ramp5('#180c10', '#30181c', '#583028', '#885040', '#c08868');
+
+/** Text on paper, reticle lines. */
+export const INK = snes('#181410');
+/** Shadows on sand. */
+export const SHADE = snes('#201408');
+
+/** Dope-card tint by strength, 0 (new) to 5 (mastered). */
+export const STRENGTH_TINTS: readonly string[] = [
+  PAPER.base,
+  snes('#e0b8a0'),
+  snes('#e0b878'),
+  snes('#e0c050'),
+  snes('#f0d058'),
+  GOLD.light,
+];
+
 /** Background darks. Backgrounds stay under ~35% brightness so sprites pop. */
 export const VOID = ramp({
   void: '#0d0221',
@@ -149,5 +188,16 @@ export const RAMPS: Readonly<Record<string, Ramp>> = {
   VOID,
   HUES,
   UI,
-  MISC: { OUTLINE, WHITE, BLACK },
+  SAND,
+  SAGE,
+  RUST,
+  SKY,
+  PLATE,
+  GOLD,
+  ALERT,
+  OKAY,
+  PAPER,
+  SHELL,
+  DUSK,
+  MISC: { OUTLINE, WHITE, BLACK, INK, SHADE },
 };

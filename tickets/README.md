@@ -4,42 +4,71 @@ Each ticket is a self-contained brief for one subagent. Tickets inside a wave ru
 
 ## Waves
 
-> Fill this in once `docs/design.md` is written. The shape below is the one that has worked: foundations with no gameplay dependencies first, then features that only need the foundations, then the things that need features, then integration. Rename, split and merge to fit the game.
-
 ```
-Wave 0  T00 scaffold + contracts                    (done: this repo as stamped, plus the game's
-                                                     contract types and events, by the coordinator)
+Wave 0  T00 contracts + stubs                                   (done, by the coordinator)
 
-Wave 1  input tuning    art kit + palette    sound effects    music
-        save data       backgrounds          (anything with no gameplay dependency)
+Wave 1  T01 solver     T02 optics     T03 srs        T04 save       T05 art kit   T06 mirage art
+        T07 sfx        T08 music      T09 menu theme T10 pad widget T11 dope card
 
-Wave 2  player    the core mechanic(s)    enemies / obstacles    pickups
-        fx / juice    HUD
+Wave 2  T12 shot       T13 drill      T14 scope view T15 pad        T16 mirage
+        T17 card strip T18 hud        T19 juice
 
-Wave 3  director + levels    menus + flow    bosses / set pieces
+Wave 3  T20 director   T21 menus + flow   T22 rifle + onboarding   T23 card + stats screens
 
-Wave 4  integration + bots + balance, then    PWA + deploy check  ∥  e2e + perf
+Wave 4  T24 integration, bots, balance
+
+Wave 5  T25 pwa, icon, readme, deploy check   ∥   T26 e2e + perf
 ```
 
-**Wave 0 is the coordinator's**, not a ticket for a subagent: write the docs, then replace the placeholder's types in `src/sim/types.ts`, `src/sim/world.ts` and `src/engine/events.ts` with the real game's contracts, give every planned feature folder a stub `GameModule` already listed in `src/game/modules.ts`, and delete the placeholder game (search for `PLACEHOLDER`). After that, a ticket replaces its own stub and never edits the module list, so parallel tickets don't conflict.
+**Wave 0 was the coordinator's:** the docs, the contracts (`src/sim/types.ts`, `src/sim/world.ts`, `src/engine/events.ts`, the shapes of `src/ballistics` and `src/optics`), the hi-res layer (`src/gfx/hires.ts`), the content tables everything is built from (`src/content/`: the 84 items, the course, plates, reticle patterns, loads, tolerances, timings, XP), the palette, and a stub in every feature folder, already listed in `src/game/modules.ts`. A ticket replaces its own stub and never edits the module list, so parallel tickets don't conflict.
 
 | ID | Title | Depends on | Status |
 |---|---|---|---|
-| T00 | Scaffold, contracts, module stubs | — | todo |
-| | | | |
+| T00 | Scaffold, contracts, module stubs | — | done |
+| T01 | The solver | T00 | todo |
+| T02 | Reticles and plate geometry | T00 | todo |
+| T03 | The scheduler | T00 | todo |
+| T04 | Save data: profiles, memory, progress, streak | T00 | todo |
+| T05 | Art kit: plates, patches, range, keys, marks, icons | T00 | todo |
+| T06 | Mirage: his sprites and everything he says | T00 | todo |
+| T07 | Sound effects | T00 | todo |
+| T08 | Music: the menu song and the wind | T00 | todo |
+| T09 | Menu theme: panels, buttons, logo, the dawn range | T00 | todo |
+| T10 | The number pad widget | T00 | todo |
+| T11 | The dope card: table, strip and the printed page | T00 | todo |
+| T12 | The shot: asking, flying, grading | T01, T02 | todo |
+| T13 | The question maker | T01, T02, T03 | todo |
+| T14 | The view through the scope | T02, T05 | todo |
+| T15 | The pad in a string | T10 | todo |
+| T16 | Mirage at the line | T06 | todo |
+| T17 | The card strip in a string | T11 | todo |
+| T18 | HUD: progress, misses, the stage clock, pause | T05 | todo |
+| T19 | Juice: marks, the cease-fire, patch drop | T05, T07 | todo |
+| T20 | The director: strings | T03, T12, T13, T16 | todo |
+| T21 | Menus and flow: title, course, results, pause | T03, T04, T09, T16 | todo |
+| T22 | Rifle and scope setup, and onboarding | T01, T02, T04, T09, T10 | todo |
+| T23 | The Dope Card and Stats screens | T01, T04, T09, T11 | todo |
+| T24 | Integration, bots and balance | all before | todo |
+| T25 | PWA, icon, README and deploy check | T24 | todo |
+| T26 | End-to-end tests and performance | T24 | todo |
 
 ## Rules for every ticket
 
-1. Read `CLAUDE.md`, `docs/design.md`, `docs/tech-stack.md` (especially Contracts and Rules of the road), `docs/art-direction.md` if you draw anything, and your ticket.
+1. Read `CLAUDE.md`, `docs/design.md`, `docs/tech-stack.md` (especially Contracts and Rules of the road), `docs/art-direction.md` if you draw anything, and your ticket. If there is a `tickets/WAVE<N>-NOTES.md` for your wave, read it: it says how the earlier waves' APIs actually landed.
 2. Stay inside your ticket's **Owns** paths. Everything else is read-only. If you truly need a change elsewhere, make the smallest additive change and list it under "Contract changes" in your ticket file.
 3. Code against the contracts as written. If a contract is wrong, say so in your ticket's notes rather than working around it silently.
-4. Done means: `npm run build`, `npm run test` and `npm run lint` all pass; the acceptance boxes are ticked (and an unticked box says honestly what was not verified); the ticket's `Status:` says `done`; your work is **committed** on your branch (one or a few commits, message starting with the ticket id); and your final message lists what you built, any contract changes, and follow-ups for later tickets.
-5. Don't push, don't touch other branches, don't install new dependencies.
+4. **The solver is the only source of ballistic truth** (`src/ballistics`). Never write a come-up or a drift as a literal in code or in a test's expectations, except in the solver's own reference tests. Ask the solver.
+5. **Angles are mils in the sim; +y is up through the scope.** Convert only where something is typed or shown (`src/optics`).
+6. A stub (`STUB` in a comment) names the ticket that fills it. Code against its exported signatures, not its behavior. `src/ballistics` is a stub until T01 merges: its numbers are plausible and wrong.
+7. `../book-smart-blackjack` is a finished sibling on the same scaffold. Where a ticket says "port from", copy the code and adapt it; never import from it.
+8. Done means: `npm run build`, `npm run test` and `npm run lint` all pass; the acceptance boxes are ticked (and an unticked box says honestly what was not verified); the ticket's `Status:` says `done`; your work is **committed** on your branch (one or a few commits, message starting with the ticket id); and your final message lists what you built, any contract changes, and follow-ups for later tickets.
+9. Run `npm run format` before committing: lint checks formatting.
+10. Don't push, don't touch other branches, don't install new dependencies.
+11. If `node` or `npm` is not found, run `export PATH=/Users/kaiser/actions-runner/externals/node24/bin:$PATH` first.
+12. Looking at your work in a browser: `npm run dev -- --port <your port>` and open `http://localhost:<port>/tools/gallery.html?mute` (or `/?mute&…` for the app). Use your own port and your own browser tab, and stop the server when you are done. If no browser tool is available to you, say so in Notes and tick no "looked at it" box.
 
 ## Running a ticket with a subagent
 
-Suggested prompt:
+See `~/git/game-factory/pipeline/4-build.md`. Each agent makes its own worktree: `git worktree add .claude/worktrees/TNN -b TNN main`, then links `node_modules` from the main checkout. Ticket TNN uses dev-server port 51NN and `E2E_PORT` 51NN+50.
 
-> You are implementing ticket `tickets/TNN-*.md` in this repository. Read `CLAUDE.md`, the docs it lists, and the ticket. Stay inside the ticket's **Owns** paths. Code against the contracts in `docs/tech-stack.md`. When done, run build/test/lint, tick the acceptance checklist in the ticket, set `Status: done`, commit, and summarize any contract changes or follow-ups.
-
-Use worktree isolation for parallel waves (the repo needs an initial commit). Merge each worktree after it finishes. With module stubs in place, expected conflicts are limited to append-only lists (`SPRITE_PREFIXES`, `EVENT_TYPES`, content and art indexes): resolve them by keeping both sides. After each wave, the coordinator runs the full suite and `npm run e2e` on the merged result and writes a short `WAVEn-NOTES.md` for the next wave if contracts moved.
+After each wave, the coordinator merges, runs the full suite and `npm run e2e` on the result, updates the table above, and writes `WAVE<N>-NOTES.md` for the next wave.

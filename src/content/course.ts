@@ -1,0 +1,114 @@
+// The course: ten units and their strings (docs/design.md → "The course").
+import type { LessonKind, LessonSpec, QuestionKind } from '../sim/types';
+import { ITEMS, itemsOf } from './items';
+
+export interface UnitDef {
+  /** 1..10 */
+  n: number;
+  id: string;
+  title: string;
+  ask: QuestionKind;
+  /** The items this unit teaches. */
+  items: readonly number[];
+  lessons: readonly string[];
+}
+
+export const LESSON_TARGETS = {
+  open: 12,
+  peek: 12,
+  test: 15,
+  reviewMin: 6,
+  reviewMax: 20,
+} as const;
+
+/** The Match: shots in a stage, and the par clock for the whole stage, seconds. */
+export const STAGE = { shots: 8, par: 150 } as const;
+export const STRIKES = 3;
+/** `Lesson.misses` keeps this many unique misses. */
+export const MISSES_KEPT = 12;
+
+const elev = itemsOf('elev');
+const mill = ITEMS.filter((i) => i.kind === 'mill');
+const ipsc = (id: string | null): boolean => id === 'ipsc' || id === 'ipsc66';
+
+type UnitSeed = Omit<UnitDef, 'n' | 'id' | 'lessons'>;
+const SEEDS: readonly UnitSeed[] = [
+  { title: 'YOUR DOPE I', ask: 'dope', items: elev.slice(0, 6) },
+  { title: 'YOUR DOPE II', ask: 'dope', items: elev.slice(6) },
+  { title: 'READING THE RETICLE', ask: 'read', items: itemsOf('read') },
+  { title: 'MILLING I', ask: 'mill', items: mill.filter((i) => ipsc(i.plate)).map((i) => i.id) },
+  { title: 'MILLING II', ask: 'mill', items: mill.filter((i) => !ipsc(i.plate)).map((i) => i.id) },
+  { title: 'THE CLOCK', ask: 'clock', items: itemsOf('clock') },
+  { title: 'YOUR WIND', ask: 'windDope', items: itemsOf('wind') },
+  { title: 'WIND CALLS', ask: 'call', items: itemsOf('call') },
+  { title: 'THE WHOLE SHOT', ask: 'whole', items: [...mill.map((i) => i.id), ...itemsOf('call')] },
+  { title: 'THE MATCH', ask: 'whole', items: [...mill.map((i) => i.id), ...itemsOf('call')] },
+];
+
+export const MATCH_UNIT = 10;
+export const REVIEW_ID = 'coldbore';
+export const MATCH_ID = 'match';
+const KINDS: readonly LessonKind[] = ['open', 'peek', 'test'];
+
+export const UNITS: readonly UnitDef[] = SEEDS.map((s, i) => {
+  const n = i + 1;
+  return {
+    ...s,
+    n,
+    id: `u${n}`,
+    lessons: n === MATCH_UNIT ? [MATCH_ID] : KINDS.map((k) => `u${n}-${k}`),
+  };
+});
+
+function specOf(u: UnitDef, id: string, kind: LessonKind): LessonSpec {
+  const t = LESSON_TARGETS;
+  return {
+    id,
+    unit: u.n,
+    kind,
+    ask: u.ask,
+    items: u.items,
+    target: kind === 'match' ? 0 : kind === 'test' ? t.test : kind === 'peek' ? t.peek : t.open,
+  };
+}
+
+/**
+ * Cold Bore as shipped in the table. Its real pool and length depend on the save, so the
+ * director narrows `items` and sets `target` when the string starts.
+ */
+const REVIEW: LessonSpec = {
+  id: REVIEW_ID,
+  unit: 0,
+  kind: 'review',
+  ask: 'byItem',
+  items: ITEMS.map((i) => i.id),
+  target: LESSON_TARGETS.reviewMin,
+};
+
+export const LESSONS: Readonly<Record<string, LessonSpec>> = Object.fromEntries([
+  ...UNITS.flatMap((u) =>
+    u.lessons.map((id) => {
+      const kind = id === MATCH_ID ? 'match' : (id.slice(id.indexOf('-') + 1) as LessonKind);
+      return [id, specOf(u, id, kind)] as const;
+    }),
+  ),
+  [REVIEW_ID, REVIEW] as const,
+]);
+
+export const LESSON_IDS: readonly string[] = Object.keys(LESSONS);
+export const FIRST_LESSON = 'u1-open';
+
+/** The lesson for an id; the first lesson for an unknown one. */
+export function lessonById(id: string | null | undefined): LessonSpec {
+  return (id ? LESSONS[id] : undefined) ?? (LESSONS[FIRST_LESSON] as LessonSpec);
+}
+
+export function unitOf(n: number): UnitDef | undefined {
+  return UNITS[n - 1];
+}
+
+/** "u3-test" → "u3"; ids with no unit (Cold Bore) → "". */
+export function unitIdOfLesson(id: string): string {
+  const spec = LESSONS[id];
+  return spec && spec.unit > 0 ? `u${spec.unit}` : '';
+}

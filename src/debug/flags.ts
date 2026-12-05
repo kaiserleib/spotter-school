@@ -11,10 +11,14 @@ export interface DebugFlags {
   readonly sandbox: boolean;
   readonly seed: string | null;
   /**
-   * Jump to this many seconds into the run ("jump to moment"): store screenshots and
-   * ad capture depend on it. A game with levels adds `?level=` beside it.
+   * "Jump to moment": start the lesson with this many hands already counted. Store
+   * screenshots and ad capture depend on it; `?lesson=` picks the lesson.
    */
   readonly t: number | null;
+  /** Boot straight into this lesson (an id from `content/course.ts`). */
+  readonly lesson: string | null;
+  /** Shift today's day number by this many days, to test streaks and due dates. */
+  readonly day: number;
   /** Force the logical buffer height (400..520), for HUD screenshots. */
   readonly h: number | null;
   /** Boot with a crafted in-memory save; the stored one is untouched. */
@@ -41,6 +45,8 @@ export function parseFlags(search: string, dev: boolean): DebugFlags {
     sandbox: dev && q.has('sandbox'),
     seed: seed ? seed : null,
     t: dev ? num(q.get('t')) : null,
+    lesson: dev ? q.get('lesson') || null : null,
+    day: dev ? (num(q.get('day')) ?? 0) : 0,
     h: dev ? num(q.get('h')) : null,
     save: dev && (save === 'fresh' || save === 'all') ? save : null,
     mute: dev && q.has('mute'),

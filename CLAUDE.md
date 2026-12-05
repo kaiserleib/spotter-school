@@ -1,6 +1,6 @@
 # Spotter School
 
-A mobile-first arcade game, developed in the browser and wrapped for iOS and Android with Capacitor. Built docs first, contracts before features, then self-contained tickets run in dependency waves by parallel subagents.
+A ballistic calculator and spaced-repetition trainer for precision rifle shooters (range estimation through the player's own reticle, wind calls, their own dope), built on the game scaffold: mobile-first, developed in the browser, wrapped for iOS and Android with Capacitor. Built docs first, contracts before features, then self-contained tickets run in dependency waves by parallel subagents.
 
 **Read before working:**
 - `docs/design.md`: game design, numbers, content roster
@@ -8,11 +8,13 @@ A mobile-first arcade game, developed in the browser and wrapped for iOS and And
 - `docs/art-direction.md`: pixel art rules, palette, sprite id list
 - `tickets/README.md`: ticket index, dependency waves, rules for every ticket
 
-Code marked `PLACEHOLDER` is the scaffold's demo game. It shows the patterns and keeps the build green; the first build wave replaces it.
+Code marked `STUB` is a wave-0 stand-in that names the ticket that fills it. `../book-smart-blackjack` is a finished sibling built the same way (a lesson-based trainer on this scaffold): port from it freely, by copying, never by importing.
 
 ## Conventions
 - TypeScript strict. Vite. Vitest. No game framework. Canvas 2D at 240×400 logical px.
-- **All art is code.** Sprites are string-grid pixel maps compiled by `src/gfx/sprite.ts`. Don't add image or audio files.
+- **All art is code.** Sprites are string-grid pixel maps compiled by `src/gfx/sprite.ts`. Don't add image or audio files. The view through the scope is the one thing drawn at full device resolution (`src/gfx/hires.ts`).
+- **Angles are mils in the sim**, ranges are in the rifle's unit, +y is up through the scope (top of `src/sim/types.ts`).
+- **The solver is the only source of ballistic truth.** Never write a drop or a drift as a literal outside `src/ballistics` and its tests; ask the solver.
 - **All sim randomness goes through `world.rng`.** Never call `Math.random()` inside `src/sim`, `src/game` or `src/content` (lint enforces this).
 - **No allocations in per-tick hot paths.** Use pools and scratch variables, and don't create closures, arrays or option objects per entity per frame.
 - **Tunables live in `src/content/`.** Systems read numbers from content definitions.

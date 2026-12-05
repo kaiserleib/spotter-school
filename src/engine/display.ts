@@ -124,7 +124,8 @@ export class Display {
   readonly buffer: HTMLCanvasElement;
   readonly ctx: CanvasRenderingContext2D;
   layout: Layout;
-  private readonly displayCtx: CanvasRenderingContext2D;
+  /** The display canvas's own context: the hi-res layer under the buffer (`gfx/hires.ts`). */
+  readonly displayCtx: CanvasRenderingContext2D;
   private readonly probe: HTMLElement;
   private readonly listeners: ((layout: Layout) => void)[] = [];
   private canvasRect = { left: 0, top: 0 };
@@ -136,7 +137,8 @@ export class Display {
   ) {
     this.displayCtx = get2d(canvas);
     this.buffer = document.createElement('canvas');
-    this.ctx = get2d(this.buffer);
+    // The buffer keeps an alpha channel: a hole in it shows the hi-res layer underneath.
+    this.ctx = get2d(this.buffer, true);
 
     // env() is only readable through computed style, so measure a hidden element.
     this.probe = document.createElement('div');
@@ -165,6 +167,14 @@ export class Display {
       clientY - this.canvasRect.top,
       out,
     );
+  }
+
+  /** Call before a frame is drawn: empties the buffer and blacks out the area under it. */
+  beginFrame(): void {
+    const l = this.layout;
+    this.ctx.clearRect(0, 0, l.logicalW, l.logicalH);
+    this.displayCtx.fillStyle = LETTERBOX_COLOR;
+    this.displayCtx.fillRect(l.destX, l.destY, l.destW, l.destH);
   }
 
   present(): void {
@@ -207,8 +217,8 @@ export class Display {
   }
 }
 
-function get2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
-  const ctx = canvas.getContext('2d', { alpha: false });
+function get2d(canvas: HTMLCanvasElement, alpha = false): CanvasRenderingContext2D {
+  const ctx = canvas.getContext('2d', { alpha });
   if (!ctx) throw new Error('Canvas 2D unavailable');
   return ctx;
 }

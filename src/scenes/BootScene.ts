@@ -1,3 +1,4 @@
+import { MATCH_ID } from '../content/course';
 import { flags } from '../debug/flags';
 import type { Scene } from '../engine/scene';
 import type { Renderer } from '../gfx/renderer';
@@ -36,8 +37,12 @@ export class BootScene implements Scene {
   // Switch on an update rather than inside the promise, so replace() isn't re-entered.
   update(): void {
     if (!this.ready) return;
-    if (flags.sandbox || flags.t !== null) flow.launch({ startT: flags.t ?? 0 });
-    else flow.title();
+    if (flags.sandbox || flags.t !== null || flags.lesson !== null) {
+      flow.launch({
+        lessonId: flags.lesson ?? (flags.sandbox ? MATCH_ID : undefined),
+        startT: flags.t ?? 0,
+      });
+    } else flow.title();
   }
 
   render(r: Renderer): void {

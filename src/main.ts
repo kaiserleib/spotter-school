@@ -23,6 +23,7 @@ const display = new Display(canvas, flags.h);
 const renderer = new CanvasRenderer(display.ctx);
 display.onResize((l) => {
   renderer.offsetY = l.playfieldOffsetY;
+  renderer.hi = { ctx: display.displayCtx, scale: l.scale, x: l.destX, y: l.destY };
   setHudViewport(l);
   // Menu tap targets stay at least 44 CSS px on every display.
   setMinHitSize((44 * l.dpr * l.logicalW) / l.destW);
@@ -103,6 +104,7 @@ const loop = new Loop({
   },
   render(alpha) {
     const t0 = performance.now();
+    display.beginFrame();
     scenes.render(renderer, alpha);
     if (flags.debug) perf.draw(renderer, currentWorld());
     display.present();

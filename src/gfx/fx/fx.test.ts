@@ -1,8 +1,9 @@
+import type { GameEvents } from '../../engine/events';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createRng } from '../../engine/rng';
 import { createGame, createHeadlessGame, type Game } from '../../game/game';
 import { MODULES, SIM_MODULES } from '../../game/modules';
-import { startRun } from '../../game/placeholder';
+import { startRun } from '../../game/lesson';
 import { platform, setPlatform, type HapticKind } from '../../platform';
 import { WORLD_H } from '../../sim/types';
 import { createWorld, type World } from '../../sim/world';
@@ -16,6 +17,14 @@ import { SHAKE_MAX, Shake } from './shake';
 import { TOAST_QUEUE_MAX, TOAST_TIME, TOAST_Y, Toasts } from './toasts';
 
 const DT = 1 / 60;
+const RIGHT: GameEvents['questionGraded'] = {
+  kind: 'dope',
+  right: true,
+  cause: null,
+  items: [{ item: 0, right: true }],
+  flown: true,
+};
+const WRONG: GameEvents['questionGraded'] = { ...RIGHT, right: false, cause: 'elev' };
 
 function setup(log: string[] = []): { w: World; fx: Fx } {
   const w = createWorld({ seed: 'fx-test' });
@@ -206,19 +215,19 @@ describe('ScorePopups', () => {
 });
 
 describe('Fx reactions', () => {
-  it('fallerCaught: a ring, sparks and a light haptic', () => {
+  it('a right decision: a ring, sparks and a light haptic', () => {
     const log: string[] = [];
     const { w, fx } = setup(log);
-    w.events.emit('fallerCaught', { kind: 'good', x: 100, y: 200 });
+    w.events.emit('questionGraded', RIGHT);
     expect(countKind(fx.particles, PK.ring)).toBe(1);
     expect(countKind(fx.particles, PK.spark)).toBe(5);
     expect(log).toEqual(['haptic light']);
   });
 
-  it('playerHit: shards, a ring and a short hitstop', () => {
+  it('a wrong decision: shards, a ring and a short hitstop', () => {
     const log: string[] = [];
     const { w, fx } = setup(log);
-    w.events.emit('playerHit', { x: 100, y: 300 });
+    w.events.emit('questionGraded', WRONG);
     expect(countKind(fx.particles, PK.shard)).toBe(6);
     expect(countKind(fx.particles, PK.ring)).toBe(1);
     expect(log).toEqual(['hitstop 0.06']);
@@ -247,8 +256,8 @@ describe('Fx reactions', () => {
   it('a flood of events never overflows the pool', () => {
     const { w, fx } = setup();
     for (let i = 0; i < 400; i++) {
-      w.events.emit('fallerCaught', { kind: 'good', x: i % 240, y: 100 });
-      w.events.emit('playerHit', { x: i % 240, y: 300 });
+      w.events.emit('questionGraded', RIGHT);
+      w.events.emit('questionGraded', WRONG);
     }
     expect(fx.particles.count).toBeLessThanOrEqual(PARTICLE_CAPACITY);
     expect(fx.particles.dropped).toBeGreaterThan(0);
@@ -259,7 +268,7 @@ describe('Fx reactions', () => {
   it('detach stops reacting', () => {
     const { w, fx } = setup();
     fx.detach();
-    w.events.emit('playerHit', { x: 1, y: 1 });
+    w.events.emit('questionGraded', WRONG);
     expect(fx.particles.count).toBe(0);
   });
 });
@@ -304,8 +313,8 @@ describe('drawing', () => {
       circle: () => void calls.circle++,
     } as unknown as Renderer;
     const { w, fx } = setup();
-    w.events.emit('fallerCaught', { kind: 'good', x: 100, y: 200 });
-    w.events.emit('playerHit', { x: 100, y: 300 });
+    w.events.emit('questionGraded', RIGHT);
+    w.events.emit('questionGraded', WRONG);
     w.events.emit('scoreChanged', { score: 10, delta: 10, x: 50, y: 60 });
     w.events.emit('toast', { text: 'HELLO' });
     for (let i = 0; i < 8; i++) fx.update(DT);
@@ -317,23 +326,20 @@ describe('drawing', () => {
   });
 });
 
-// A scripted player that sweeps the field, so fallers are caught and hit.
+// A scripted player that keeps pressing, with graded decisions arriving as the table's would.
 function drive(g: Game, t: number): void {
-  g.world.input.x = Math.sin(t / 37);
-  g.world.input.y = 0;
+  g.world.input.cmd = t % 45 === 0 ? 'next' : null;
+  if (t % 30 === 0) g.world.events.emit('questionGraded', t % 60 === 0 ? WRONG : RIGHT);
 }
 
 function snapshot(g: Game): string {
   const w = g.world;
-  let s = `${w.tick}|${w.run.score}|${w.run.lives}|${w.player.x}|${w.rng.next()}`;
-  w.fallers.each((f) => {
-    s += `|${f.kind}:${f.x}:${f.y}`;
-  });
-  return s;
+  const l = w.lesson;
+  return `${w.tick}|${w.run.score}|${w.run.lives}|${l.shots}|${w.shot.phase}|${w.rng.next()}`;
 }
 
 function run(g: Game, ticks: number): void {
-  startRun(g.world, 60);
+  startRun(g.world, 0);
   for (let t = 1; t <= ticks; t++) {
     drive(g, t);
     g.step(DT);

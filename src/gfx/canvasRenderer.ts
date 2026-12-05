@@ -1,5 +1,5 @@
 import { drawText } from './font';
-import type { Renderer, SpriteOpts, TextOpts } from './renderer';
+import type { HiRes, Renderer, SpriteOpts, TextOpts } from './renderer';
 import {
   flashSheet,
   getCompiled,
@@ -22,6 +22,7 @@ const textScratch: {
 
 /** Canvas 2D renderer: cached sprite sheets, bitmap fonts, whole-pixel primitives. */
 export class CanvasRenderer implements Renderer {
+  hi: HiRes | null = null;
   offsetY = 0;
   shakeX = 0;
   shakeY = 0;

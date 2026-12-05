@@ -8,7 +8,8 @@ export const KEYS_LEFT = ['ArrowLeft', 'KeyA'] as const;
 export const KEYS_RIGHT = ['ArrowRight', 'KeyD'] as const;
 export const KEYS_UP = ['ArrowUp', 'KeyW'] as const;
 export const KEYS_DOWN = ['ArrowDown', 'KeyS'] as const;
-export const KEYS_PAUSE = ['Escape', 'KeyP'] as const;
+// P is SPLIT at the table, so only Esc pauses.
+export const KEYS_PAUSE = ['Escape'] as const;
 export const KEYS_CONFIRM = ['Enter', 'NumpadEnter', 'Space'] as const;
 
 export type KeyAction = 'move' | 'pause' | 'confirm' | null;

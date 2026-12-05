@@ -8,7 +8,7 @@ Unlike `design.md` and `art-direction.md`, this document describes what **alread
 |---|---|
 | Language | **TypeScript** (strict, `noUncheckedIndexedAccess`) |
 | Build / dev server | **Vite**, Node ≥ 22.12 |
-| Rendering | **Canvas 2D** at a fixed low logical resolution, nearest-neighbor upscaled. No game framework. All drawing goes through the `Renderer` interface, so it can be swapped for WebGL if profiling ever calls for it. |
+| Rendering | **Canvas 2D** at a fixed low logical resolution, nearest-neighbor upscaled, over a full-resolution layer used only for the view through the scope. No game framework. All drawing goes through the `Renderer` interface, so it can be swapped for WebGL if profiling ever calls for it. |
 | Art | **Procedural pixel art in code**: string-grid sprites → cached offscreen canvases. No image files. |
 | Audio | **Web Audio**: sfxr-style layered presets and a 4-channel step sequencer (two pulses, triangle, noise drums). No audio files. |
 | Simulation | Fixed 60 Hz timestep, seeded PRNG (mulberry32), pooled entities. Deterministic, and it runs headless in Vitest. |
@@ -57,6 +57,8 @@ index.html                game entry (mobile meta tags)
 src/
   main.ts                 boot: display, loop, scenes, platform, dev hooks
   config.ts               GAME_NAME, GAME_VERSION, PRIVACY_URL (from game.config.json, package.json)
+  ballistics/             the trajectory solver (pure)
+  optics/                 angles, subtension, reticles (pure, plus drawReticle)
   engine/                 loop, display, scene stack, rng, pool, math, events (EventBus + GameEvents)
   sim/
     types.ts              CONTRACT: constants, Intent, Body, entity types
@@ -67,12 +69,12 @@ src/
     modules.ts            the ordered module list (SIM_MODULES, MODULES)
     game.ts               createGame / createHeadlessGame: wires modules, owns the tick
     hud/                  HUD layout and drawing
-    placeholder/          PLACEHOLDER GAME (deleted by the first build wave)
+    lesson/ shot/ drill/ srs/ scopeview/ pad/ mirage/ cardview/ juice/   the features (see Contracts)
   gfx/                    renderer (CONTRACT: renderer.ts), sprites, sprite cache, fonts, palette, ui widgets
     fx/                   particles, popups, toasts, shake, hitstop: reacts to events only
   art/                    *.sprites.ts (sprite definitions), grid helpers
   audio/                  mixer, sfx presets, sequencer, songs/
-  input/                  keyboard, pointer, floating stick → Intent
+  input/                  keyboard and pointer plumbing (the scaffold's stick is unused: GameScene writes the Intent)
   meta/                   save schema, SaveStore, the app-wide save API
   ui/                     menu model, MenuScene base, drawing helpers, logo, settings model
   scenes/                 Boot, Title, Game, Pause, Settings, Results, flow.ts (routing)
@@ -86,40 +88,72 @@ docs/, tickets/           design, contracts, the work
 
 ## Contracts
 
-The contracts are `src/sim/types.ts`, `src/sim/world.ts`, `src/engine/events.ts` (`GameEvents`), `src/gfx/renderer.ts` and `src/game/module.ts`. **Read them; they are short and commented.** Parallel tickets depend on these shapes.
+The contracts are `src/sim/types.ts`, `src/sim/world.ts`, `src/engine/events.ts` (`GameEvents`), `src/gfx/renderer.ts`, `src/game/module.ts`, and the exported shapes of the two pure libraries `src/ballistics` and `src/optics`. **Read them; they are short and commented.** Parallel tickets depend on these shapes.
 
 - Change contracts only additively: new optional fields, new events at the end, new functions. Never change an existing payload or constant. Record every change in your ticket's "Contract changes" section.
 - The coordinator may land a contracts-first commit before a wave, so that every ticket in the wave codes against the same shapes.
 
+### Units (`sim/types.ts`, top of file)
+Angles in the sim are **mils**; the scope's unit is only for typing and showing (`toUnit`, `toMils`, `formatAngle` in `src/optics`). Ranges are in the rifle's range unit (yards or metres) and plate sizes in its small unit (inches or cm). Through the scope +x is right and **+y is up**.
+
 ### `Intent` (`sim/types.ts`)
-One tick of player intent: `x`, `y` (stick/keys vector), `targetX`, `targetY` (mouse: the playfield point to move toward, or null) and `action` (true on the tick of a tap, click or confirm key). The input module writes it; bots and tests write it directly.
+`world.input.cmd` is the one press this tick, a `Cmd` (`d0`..`d9`, `dot`, `back`, `left`, `right`, `enter`, `card`, `zoom`, `next`, `opt0`..`opt3`) or null. `world.input.dragX/dragY` is how far the scope was dragged this tick, logical px, +y down. `GameScene` writes all three before each tick from taps (`cmdAt` in `game/pad`), keys (`cmdForKey`) and pointer moves that began inside the scope (`inScope`); bots and tests write them directly; `game.step` clears them after the systems have run. A system that is not waiting for a command treats it as nothing. The scaffold's movement fields are still on the type and unused.
 
 ### `World` (`sim/world.ts`)
-`tick`, `time`, `rng` (the only randomness in the sim), `events`, `input`, `phase`, `god`, `run` (`seed`, `score`, `lives`, `time`), `nextId()`, plus the game's entities (pools and singletons). `run.time` is the clock that pacing and scripts read, so that the "jump to moment" hook can set it.
+`tick`, `time`, `rng` (the only randomness in the sim), `events`, `input`, `phase` (`play` / `over`), `god` (misses don't count), `run` (`seed`, `score` = XP this string, `lives` = misses left, `time`), `nextId()`, `today` (the day number, injected so the sim never reads a clock), `rifle` and `solver` (read-only for the run), and three pieces of state, each with one writer:
+
+| State | Type (`sim/types.ts`) | Writer |
+|---|---|---|
+| `world.shot` | `Shot`: phase, the question, its truth, the step, the typed entry, the aim, zoom, what was said, the grade | `game/shot` |
+| `world.lesson` | `Lesson`: the spec, shots and hits, card open / peeked, streak, misses, the Match's stage, cold bore | `game/lesson` |
+| `world.memory` | `Memory`: strength, due day, seen, wrong for each of 84 items | `game/lesson` (through `game/srs` functions) |
+| `world.run`, `world.phase` | | `game/lesson` |
+| `world.input` | | `GameScene`, or the bot / test |
+
+Everyone may read everything. `WorldOptions`: `seed`, `god`, `lessonId`, `spec` (overrides the table's spec; Cold Bore), `memory` (copied), `today`, `rifle` (copied; default `DEFAULT_RIFLE`).
+
+### The pure libraries
+- `src/ballistics`: `createSolver(rifle) → Solver { at(range), table(from, to, step), maxRange }`, `TrajectoryPoint`, `windHold(solver, range, speed, clock)` (signed mils, + = hold right), `clockFactor`, `clockSide`. No world, no DOM.
+- `src/optics`: `toUnit`, `toMils`, `formatAngle`, `roundToClick`, `subtend`, `millRange`, `millConstant`, `reticleScale(scope, zoom)`, `buildReticle(pattern) → Mark[]`, `drawReticle(ctx, pattern, view)`. Only `drawReticle` touches a canvas.
 
 ### Modules (`game/module.ts`, `game/modules.ts`)
-Every feature is a `GameModule` exported from its folder's `index.ts`: an optional `init(world)` to subscribe to events, `systems` that run each tick, and `layers` that draw. `SIM_MODULES` is the simulation in system order; headless runs use exactly these. `MODULES` adds input in front and presentation (fx, HUD) behind. `createGame()` (`game/game.ts`) is the only place the order is applied and pools are compacted.
+Every feature is a `GameModule` exported from its folder's `index.ts`: an optional `init(world)` to subscribe to events, `systems` that run each tick, and `layers` that draw. `SIM_MODULES` is the simulation in system order; headless runs use exactly these. `MODULES` adds presentation behind. `createGame()` (`game/game.ts`) is the only place the order is applied. Every module is already listed (wave 0 put a stub in each folder), so a ticket fills its folder and never edits `modules.ts`.
 
-**System order** (= module order), as it stands: input → *placeholder (player → spawn → fallers)* → fx → hud. Replace the middle with the real game's order and write it here.
+**System order** (= module order): `lesson` (the director: the card, pacing, the next question) → `shot` (the answer, the flight, the grade). Presentation after: `scopeview`, `mirage`, `cardview`, `pad`, `fx`, `juice`, `hud`.
 
-**Draw z:** fx shake −1, background 0, entities 40, player 60, fx 70, stick 90, fx overlay (toasts) 95, HUD 100.
+**Draw z:** scope and mat 0, bezel and readout 10, Mirage and bubble 50, card strip 60, pad and entry line 65, fx 70, marks 75, cease-fire dim 90, fx overlay (toasts) 95, HUD 100.
 
-### Who owns which state
-| State | Writer |
-|---|---|
-| `world.input` | input module (or the bot / test) |
-| `world.run.time`, `world.phase` | *placeholder; the director in a real game* |
-| `world.run.score`, `world.run.lives` | *placeholder; the rules module in a real game* |
-| *each pool* | *its module; others spawn through an exported function* |
+### Feature folders
+
+| Folder | Owns | Commands it exports (everything else goes through events) |
+|---|---|---|
+| `src/ballistics` | the solver | functions only |
+| `src/optics` | angles, subtension, reticle marks and drawing | functions only |
+| `game/srs` | pure scheduler: grading a memory, pools, drawing an item | functions only |
+| `game/drill` | pure question maker: items + solver + rng → `Question` and `Truth`; the words for a question and an answer | functions only |
+| `game/shot` | `world.shot` and the question's state machine | `askQuestion(w, q)`, `abandonQuestion(w)` |
+| `game/lesson` | the director: `world.lesson`, `world.memory`, `world.run`, `world.phase` | `startRun(w, startCounted)`, `cashOut(w)`, `summarize(w, completed)` |
+| `game/scopeview` | the view through the scope (hi-res) and the mat around it | — |
+| `game/pad` | the keys and the entry line: drawing and hit-testing | `cmdAt(w, x, y)`, `cmdForKey(code)`, `inScope(x, y)` |
+| `game/mirage` | Mirage and his bubble | — |
+| `game/cardview` | the in-run card strip | — |
+| `game/juice` | marks, the cease-fire dim, patch drop | — |
+| `game/hud` | top row: progress, miss pips, stage clock, pause | `hudLayout()`, `hudPauseHit(x, y)` |
+
+How a question flows between them: the director draws an item with `game/srs`, makes a `Question` with `game/drill` and calls `askQuestion` → the shot emits `questionAsked` and `stepAsked`, edits `shot.entry` from commands (`entryChanged`), and on `enter` (or an option) records the step (`stepAnswered`) → after the last step it either flies the shot (`shotFired`, then `shotLanded` after the time of flight) or grades at once → `questionGraded` (the full grade is `world.shot.grade`) → the director updates memory, XP and misses and emits `itemGraded`, `scoreChanged`, `lifeLost`, `mirageSays` → after the feedback the shot emits `questionOver` and goes idle → the director asks the next question or ends the string with `runOver`.
 
 ### `GameEvents` (`engine/events.ts`)
-Modules talk through `world.events`. Generic events in the scaffold: `runStarted`, `scoreChanged`, `lifeLost`, `runOver`, `songRequested`, `sfx { id, x?, pitch? }`, `shake`, `hitstop`, `haptic`, `toast`, `pauseRequested`. The placeholder adds `fallerCaught` and `playerHit`. Dispatch is **synchronous**; release pooled objects with `pool.release()` (compaction happens at the end of the tick). `tests/ids.test.ts` checks every event has an emitter and a listener, and `tests/sim/harness.ts` lists them all (`EVENT_TYPES`): add new events to both.
+Modules talk through `world.events`. Dispatch is **synchronous**. Read the file: every event has a comment. Run flow: `runStarted`, `scoreChanged`, `lifeLost`, `runOver`. Shot: `questionAsked`, `stepAsked`, `entryChanged`, `stepAnswered`, `zoomChanged`, `shotFired`, `shotLanded`, `questionGraded`, `questionOver`. Lesson: `itemGraded`, `cardToggled`, `lessonProgress`, `mirageSays`, `ceaseFire`, `stageOver`. Presentation: `songRequested`, `sfx` (with an optional `delay`), `shake`, `hitstop`, `haptic`, `toast`, `pauseRequested`.
 
-### `Renderer` (`gfx/renderer.ts`)
-`sprite(id, x, y, opts?)`, `rect`, `text(str, x, y, { color, align, shadow, font })`, `circle`, plus `offsetY`, `shakeX/Y`, `width`, `height` and the raw `ctx`. Sprite positions are centers, rounded to whole pixels at draw time. A missing sprite id draws nothing.
+`tests/ids.test.ts` audits ids across the source and `tests/sim/harness.ts` lists every event (`EVENT_TYPES`): add new events to both. While the app is being built the audit's `BUILDING` flag is on, so an event nobody emits yet passes; the integration ticket turns it off.
+
+### `Renderer` (`gfx/renderer.ts`) and the hi-res layer
+`sprite(id, x, y, opts?)`, `rect`, `text(str, x, y, { color, align, shadow, font })`, `circle`, plus `offsetY`, `shakeX/Y`, `width`, `height`, the raw `ctx`, and `hi`. Sprite positions are centers, rounded to whole pixels at draw time. A missing sprite id draws nothing.
+
+**The hi-res layer** (`gfx/hires.ts`). The pixel buffer has an alpha channel and is drawn *over* the display canvas, which is cleared to black under it every frame (`Display.beginFrame`). `r.hi` is that display canvas: `{ ctx, scale, x, y }`. To draw something at full resolution, a layer calls `hiBegin(r)` (it returns the context with a transform set so that you draw in playfield coordinates, logical px, fractions allowed; or null when there is no hi-res layer), draws, calls `hiEnd(r)`, and punches a hole in the buffer with `punchCircle` or `punchRect` so it shows through. Pixel art drawn afterwards (the bezel, marks, popups, the pause dim) sits on top of it. The scope's layer runs at z 0 and paints the rest of the buffer itself, so `GameScene` does not clear it. In tests and anywhere `r.hi` is null, hi-res drawing is skipped: nothing in the sim may depend on it.
 
 ### Content as data
-All tunables live in `src/content/*.ts` as typed `const` records, never inside system code. A balance pass should only touch `content/`.
+All tunables live in `src/content/*.ts` as typed `const` records, never inside system code: `items.ts` (the 84 items), `course.ts`, `plates.ts`, `reticles.ts`, `loads.ts`, `grading.ts` (tolerances, `SCOPE_VIEW`, `REF_WIND`, the clock values), `srs.ts`, `timing.ts`, `xp.ts`, `mirage.ts`. A balance pass should only touch `content/`.
 
 ## Rules of the road
 
@@ -141,10 +175,12 @@ Parsed in `src/debug/flags.ts`. Dev builds only, except `?seed`.
 |---|---|
 | `?debug` | Hitboxes and the perf readout (FPS, ticks/s, sim / render / frame ms, entity and particle counts) |
 | `?perf` | `window.__perf` without drawing anything extra (`?debug` implies it) |
-| `?god` | The player can't be hurt (`world.god`) |
+| `?god` | Misses don't count (`world.god`) |
 | `?seed=XXXX` | Seed for the run's RNG (works in production builds too) |
-| `?t=N` | **Jump to moment:** boot straight into a run, `N` seconds in (`flow.launch({ startT })` → `startRun(world, startT)`). Store screenshots and ad capture depend on it; a game with levels adds `?level=` beside it and makes the skip restore whatever a level script would have done by then |
-| `?sandbox` | Boot straight into a run with the feature tickets' test keys live (placeholder: `1` / `2` drop a faller on the player) |
+| `?lesson=ID` | Boot straight into this string (an id from `content/course.ts`: `u1-open` … `u9-test`, `match`, `coldbore`) |
+| `?t=N` | **Jump to moment:** start the string with `N` shots already counted (`flow.launch({ lessonId, startT })` → `startRun(world, startT)`). Store screenshots and ad capture depend on it |
+| `?day=N` | Shift today's day number by `N` days, to test streaks and due dates |
+| `?sandbox` | Boot straight into the Match |
 | `?save=fresh` / `?save=all` | A throwaway in-memory save: a new player, or one who has everything (`src/ui/debugSaves.ts`). The stored save is untouched |
 | `?mute` | Start with audio muted |
 | `?h=480` | Force the logical buffer height (400..520), for HUD layout checks |
@@ -155,20 +191,20 @@ On `window` in dev builds (`src/main.ts`). **This is a contract**: `e2e/helpers.
 
 | Hook | Shape |
 |---|---|
-| `__scene.name()` | Class name of the top scene: `'BootScene'`, `'TitleScene'`, `'GameScene'`, `'PauseOverlay'`, `'SettingsOverlay'`, `'ResultsOverlay'` |
+| `__scene.name()` | Class name of the top scene: `'BootScene'`, `'OnboardingScene'`, `'TitleScene'`, `'CourseScene'`, `'RifleScene'`, `'CardScene'`, `'StatsScene'`, `'GameScene'`, `'PauseOverlay'`, `'SettingsOverlay'`, `'ResultsOverlay'` |
 | `__scene.depth()` | Scenes on the stack |
 | `__scene.items()` | The top menu's items: `{ id, x, y, w, h, cssX, cssY }[]` (buffer px, plus the CSS-px centre to click); `[]` outside menus |
-| `__scene.flow` | The scene router (`flow.launch({ seed, startT })`, `flow.title()`…) |
+| `__scene.flow` | The scene router (`flow.launch({ lessonId, seed, startT })`, `flow.title()`…) |
 | `__game.world` | The running `World`, also under a pause or results overlay; `null` in menus |
 | `__game.pause()` | `{ cssX, cssY }`: centre of the HUD pause button |
 | `__perf()` | With `?perf` or `?debug`: the last one-second window (`fps`, `tps`, `sim`, `render`, `frame` ms and maxima), `entities`, `particles`, and `run` (totals since `__perf.reset()`) |
 
-**Bot contract** (`tests/sim/bots.ts`, also loaded in the browser by `tools/autopilot.mjs` via `import('/tests/sim/bots.ts')`, so it must not import Node or Vitest): `Bot { name, god, start(w), decide(w) }`, `idleBot()`, `dodgerBot(skill?)`, `godBot(skill?)`, `SKILLS { novice, typical, expert }`. A bot writes `world.input` in `decide` and draws randomness only from its own rng. The autopilot replaces `input.writeIntent` with a function that calls `bot.decide(world)`.
+**Bot contract** (`tests/sim/bots.ts`, also loaded in the browser by `tools/autopilot.mjs` via `import('/tests/sim/bots.ts')`, so it must not import Node or Vitest): `Bot { name, god, start(w), decide(w) }`, `idleBot()`, `dopeBot()`, `godBot()`, `SKILLS { novice, typical, expert }`. A bot writes `world.input` in `decide` and draws randomness only from its own rng.
 
 ## Testing
 
 - Pure logic gets Vitest unit tests beside the source.
-- `createHeadlessGame()` (`src/game/game.ts`) builds a DOM-free game: write `game.world.input`, call `game.step(1/60)`, assert on state and events (`src/game/placeholder/placeholder.test.ts` is the pattern).
+- `createHeadlessGame()` (`src/game/game.ts`) builds a DOM-free game: write `game.world.input`, call `game.step(1/60)`, assert on state and events (`tests/sim/smoke.test.ts` is the pattern).
 - `tests/sim/harness.ts`: `runSim(seed, bot, seconds, opts?)` plays a run and returns the event log, a determinism hash, the outcome and stats; `createSimWorld(seed)` builds the world as GameScene does. Balance and playthrough tests build on these.
 - `tests/ids.test.ts` audits event, sfx, song and sprite ids across the source.
 - `e2e/smoke.spec.ts`: boots, reaches the title, starts a run by touch, pauses and resumes, reaches results, with no console errors.

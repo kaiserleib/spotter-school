@@ -1,21 +1,32 @@
-import { PLACEHOLDER } from '../content/placeholder';
+import { createSolver, type Solver } from '../ballistics';
+import { lessonById, STRIKES } from '../content/course';
+import { ITEM_COUNT } from '../content/items';
+import { DEFAULT_RIFLE } from '../content/loads';
 import { EventBus, type GameEvents } from '../engine/events';
-import { Pool } from '../engine/pool';
 import { createRng, type Rng } from '../engine/rng';
 import type { Renderer } from '../gfx/renderer';
-import { WORLD_H, WORLD_W, type EntityId, type Faller, type Intent, type Player } from './types';
+import type {
+  EntityId,
+  Intent,
+  Lesson,
+  LessonSpec,
+  Memory,
+  Rifle,
+  Said,
+  Shot,
+  Truth,
+} from './types';
 
-/** play: the run is live. over: it has ended and the scene is about to show results. */
+/** play: the string is live. over: it has ended and the scene is about to show results. */
 export type Phase = 'play' | 'over';
 
 export interface RunState {
   seed: string;
+  /** XP earned so far in this string. */
   score: number;
+  /** Misses left: 3 at the start of a Qualification, 0 in strings that have none. */
   lives: number;
-  /**
-   * Seconds of play in this run: the clock difficulty and scripts read. The dev
-   * "jump to moment" hook (`?t=`) sets it, so derive pacing from it, not from `world.time`.
-   */
+  /** Seconds of play in this string. Written by the director. */
   time: number;
 }
 
@@ -29,13 +40,22 @@ export interface World {
   /** Written before systems run. */
   input: Intent;
   phase: Phase;
-  /** Cheat: the player can't be hurt (`?god`, god bots, ad capture). */
+  /** Cheat: misses don't count (`?god`, god bots, ad capture). */
   god: boolean;
   run: RunState;
   nextId(): EntityId;
-  // --- PLACEHOLDER GAME: the first build wave replaces these with the real entities. ---
-  player: Player;
-  fallers: Pool<Faller>;
+  /** Today's day number (local days since the epoch). Injected, so the sim never reads a clock. */
+  today: number;
+  /** The rifle this string is shot with. Read-only for the whole run. */
+  rifle: Rifle;
+  /** The rifle's trajectory. Read-only. */
+  solver: Solver;
+  /** The question in progress. Written only by the shot module. */
+  shot: Shot;
+  /** The string in progress. Written only by the lesson module. */
+  lesson: Lesson;
+  /** Working copy of the player's memory; the lesson module applies grades to it. */
+  memory: Memory;
 }
 
 export interface System {
@@ -45,7 +65,7 @@ export interface System {
 
 export interface DrawLayer {
   name: string;
-  /** background 0, entities 40, player 60, fx 70, stick 90, fx overlay 95, hud 100 */
+  /** scope 0, bezel 10, mirage 50, card 60, pad 65, fx 70, juice 75, cease-fire 90, fx overlay 95, hud 100 */
   z: number;
   draw(w: World, r: Renderer, alpha: number): void;
 }
@@ -53,41 +73,128 @@ export interface DrawLayer {
 export interface WorldOptions {
   seed?: string;
   god?: boolean;
+  /** Lesson id from `content/course.ts`; default the first lesson. */
+  lessonId?: string;
+  /** Overrides the lesson table's spec (Cold Bore's pool and length come from the save). */
+  spec?: LessonSpec;
+  /** The saved memory; copied. Default: a new player's. */
+  memory?: Memory;
+  /** Default 0. */
+  today?: number;
+  /** The active rifle profile; copied. Default: `DEFAULT_RIFLE`. */
+  rifle?: Rifle;
 }
 
 export const DEFAULT_SEED = 'seed';
 
+/** A new player's memory: every item at strength 0. */
+export function createMemory(): Memory {
+  const zeros = (): number[] => new Array<number>(ITEM_COUNT).fill(0);
+  return { strength: zeros(), due: zeros(), seen: zeros(), wrong: zeros() };
+}
+
+/** A deep copy, padded or cut to ITEM_COUNT. */
+export function copyMemory(m: Memory): Memory {
+  const out = createMemory();
+  for (let i = 0; i < ITEM_COUNT; i++) {
+    out.strength[i] = m.strength[i] ?? 0;
+    out.due[i] = m.due[i] ?? 0;
+    out.seen[i] = m.seen[i] ?? 0;
+    out.wrong[i] = m.wrong[i] ?? 0;
+  }
+  return out;
+}
+
+export function copyRifle(r: Rifle): Rifle {
+  return { ...r, scope: { ...r.scope } };
+}
+
+export const emptyTruth = (): Truth => ({
+  range: 0,
+  elev: 0,
+  wind: 0,
+  reading: 0,
+  clockValue: 0,
+  clockHold: 0,
+});
+
+export const emptySaid = (): Said => ({
+  range: NaN,
+  elev: NaN,
+  wind: NaN,
+  reading: NaN,
+  clockValue: NaN,
+  clockHold: NaN,
+});
+
+function createShot(): Shot {
+  return {
+    phase: 'idle',
+    phaseT: 0,
+    q: null,
+    truth: emptyTruth(),
+    step: 0,
+    entry: '',
+    side: 1,
+    aimX: 0,
+    aimY: 0,
+    zoom: 1,
+    said: emptySaid(),
+    dialed: 0,
+    tof: 0,
+    grade: null,
+    count: 0,
+  };
+}
+
+function createLesson(spec: LessonSpec): Lesson {
+  return {
+    spec,
+    shots: 0,
+    hits: 0,
+    maxStrikes: spec.kind === 'test' ? STRIKES : 0,
+    cardOpen: spec.kind === 'open',
+    peeked: false,
+    streak: 0,
+    bestStreak: 0,
+    promoted: 0,
+    misses: [],
+    ceasedFire: false,
+    stage: { n: 0, shots: 0, hits: 0, timeLeft: 0 },
+    coldBore: null,
+  };
+}
+
 export function createWorld(opts: WorldOptions = {}): World {
   const seed = opts.seed ?? DEFAULT_SEED;
+  const spec = opts.spec ?? lessonById(opts.lessonId);
+  const lesson = createLesson(spec);
+  const rifle = copyRifle(opts.rifle ?? DEFAULT_RIFLE);
   let id = 0;
-  const body = { active: false, id: 0, x: 0, y: 0, prevX: 0, prevY: 0, vx: 0, vy: 0 };
-  const px = WORLD_W / 2;
-  const py = WORLD_H - PLACEHOLDER.player.startFromBottom;
   return {
     tick: 0,
     time: 0,
     rng: createRng(seed),
     events: new EventBus<GameEvents>(),
-    input: { x: 0, y: 0, targetX: null, targetY: null, action: false },
+    input: {
+      x: 0,
+      y: 0,
+      targetX: null,
+      targetY: null,
+      action: false,
+      cmd: null,
+      dragX: 0,
+      dragY: 0,
+    },
     phase: 'play',
     god: opts.god ?? false,
-    run: { seed, score: 0, lives: PLACEHOLDER.startLives, time: 0 },
+    run: { seed, score: 0, lives: lesson.maxStrikes, time: 0 },
     nextId: () => ++id,
-    player: {
-      ...body,
-      active: true,
-      x: px,
-      y: py,
-      prevX: px,
-      prevY: py,
-      r: PLACEHOLDER.player.radius,
-      invulnT: 0,
-    },
-    fallers: new Pool<Faller>('fallers', PLACEHOLDER.maxFallers, () => ({
-      ...body,
-      r: 0,
-      kind: 'good',
-      t: 0,
-    })),
+    today: opts.today ?? 0,
+    rifle,
+    solver: createSolver(rifle),
+    shot: createShot(),
+    lesson,
+    memory: opts.memory ? copyMemory(opts.memory) : createMemory(),
   };
 }

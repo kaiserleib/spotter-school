@@ -20,7 +20,19 @@ export interface TextOpts {
  * (x + shakeX, y + offsetY + shakeY) in the logical buffer and rounded to whole
  * pixels. HUD code that targets the bands sets `offsetY`/shake to 0 around its draws.
  */
+/** The display canvas itself, under the pixel buffer. Use it through `gfx/hires.ts`. */
+export interface HiRes {
+  readonly ctx: CanvasRenderingContext2D;
+  /** Device px per logical px. */
+  readonly scale: number;
+  /** Device px where the logical buffer's top-left lands. */
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface Renderer {
+  /** The full-resolution layer under the buffer; null where there is none (tests, some tools). */
+  hi: HiRes | null;
   /** Logical-res offscreen buffer. */
   readonly ctx: CanvasRenderingContext2D;
   /** Logical buffer size (width 240, height 400..520). */

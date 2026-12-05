@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
 import {
   collectErrors,
-  Finger,
   pausePoint,
   probe,
   tapItem,
@@ -10,10 +9,11 @@ import {
   type WorldProbe,
 } from './helpers';
 
-// Title → PLAY → a few seconds on the floating stick → pause and resume → the run
-// ends → results, all by touch. `?mute` keeps it silent, `?save=fresh` keeps it off
-// the stored save, `?seed=` makes every run the same game.
-// PLACEHOLDER expectations: the e2e ticket rewrites the middle for the real game.
+// Title → PLAY → a lesson → pause and resume → the lesson ends → results, all by touch.
+// `?mute` keeps it silent, `?save=fresh` keeps it off the stored save, `?seed=` makes
+// every run the same deal.
+// STUB expectations (wave 0: every tap on the pad counts a shot): the e2e ticket (T26)
+// rewrites the middle for the real game.
 const URL = '/?mute&save=fresh&seed=e2e';
 
 test('boots to the title without errors', async ({ page }) => {
@@ -23,7 +23,7 @@ test('boots to the title without errors', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('title to play: stick, pause and resume', async ({ page }) => {
+test('title to a lesson: taps count, pause and resume', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto(URL);
   await tapItem(page, 'TitleScene', 'play');
@@ -31,23 +31,15 @@ test('title to play: stick, pause and resume', async ({ page }) => {
 
   const start = (await probe(page)) as WorldProbe;
   expect(start.phase).toBe('play');
-  expect(start.lives).toBe(3);
+  expect(start.lesson).toBe('u1-open');
+  expect(start.counted).toBe(0);
 
-  // Left, then right, on the floating stick.
-  const finger = await Finger.on(page);
-  await finger.down(await thumbPoint(page));
-  let minX = Infinity;
-  let maxX = -Infinity;
-  for (let i = 0; i < 30; i++) {
-    await finger.offset(i < 15 ? -60 : 60, 0);
-    await page.waitForTimeout(100);
-    const w = (await probe(page)) as WorldProbe;
-    minX = Math.min(minX, w.playerX);
-    maxX = Math.max(maxX, w.playerX);
+  const felt = await thumbPoint(page);
+  for (let i = 0; i < 3; i++) {
+    await page.touchscreen.tap(felt.x, felt.y);
+    await page.waitForTimeout(150);
   }
-  await finger.up();
-  expect(maxX - minX, 'player travel').toBeGreaterThan(60);
-  expect(((await probe(page)) as WorldProbe).fallers, 'things are falling').toBeGreaterThan(0);
+  expect(((await probe(page)) as WorldProbe).counted, 'shots counted').toBe(3);
 
   // Pause from the HUD button: the sim stops. Resume: it runs again.
   const pause = await pausePoint(page);
@@ -65,20 +57,24 @@ test('title to play: stick, pause and resume', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('?t= jumps into the run; losing every life shows results, and RETRY starts over', async ({
+test('?lesson= and ?t= jump into a lesson; finishing shows results, and RETRY starts over', async ({
   page,
 }) => {
   const errors = collectErrors(page);
-  // Two minutes in, the sky is full: an idle player is out of lives within half a minute.
-  await page.goto(`${URL}&t=120`);
+  await page.goto(`${URL}&lesson=u1-peek&t=11`);
   await waitForScene(page, 'GameScene');
-  expect(((await probe(page)) as WorldProbe).time).toBeGreaterThanOrEqual(120);
-  await waitForScene(page, 'ResultsOverlay', 45_000);
-  expect(((await probe(page)) as WorldProbe).lives).toBe(0);
+  const w = (await probe(page)) as WorldProbe;
+  expect(w.lesson).toBe('u1-peek');
+  expect(w.counted).toBe(11);
+  const felt = await thumbPoint(page);
+  await page.waitForTimeout(300);
+  await page.touchscreen.tap(felt.x, felt.y);
+  await waitForScene(page, 'ResultsOverlay', 15_000);
+  expect(((await probe(page)) as WorldProbe).phase).toBe('over');
   await tapItem(page, 'ResultsOverlay', 'retry');
   await waitForScene(page, 'GameScene');
   const again = (await probe(page)) as WorldProbe;
-  expect(again.lives).toBe(3);
-  expect(again.time).toBeLessThan(10);
+  expect(again.lesson).toBe('u1-peek');
+  expect(again.counted).toBe(0);
   expect(errors).toEqual([]);
 });

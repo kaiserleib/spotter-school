@@ -12,6 +12,7 @@ import {
 } from './schema';
 
 export * from './schema';
+export { dayNumber } from './day';
 export { CORRUPT_BACKUP_KEY, SAVE_DEBOUNCE_MS, SAVE_KEY, SaveStore } from './save';
 export type { SaveStoreOptions } from './save';
 

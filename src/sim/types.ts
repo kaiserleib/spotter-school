@@ -1,4 +1,11 @@
 // Core contracts. Change only additively; note changes in your ticket's "Contract changes".
+//
+// Units, everywhere in the sim:
+//   - angles are MILS (milliradians). Presentation converts to the scope's unit to show
+//     them, and the shot module converts what the player types (`src/optics`).
+//   - ranges are in the rifle's range unit: yards (imperial) or metres (metric).
+//   - plate sizes are in the rifle's small unit: inches (imperial) or centimetres (metric).
+//   - x is positive to the RIGHT, y is positive UP, as seen through the scope.
 
 export type EntityId = number;
 
@@ -6,47 +13,330 @@ export type EntityId = number;
 export const WORLD_W = 240;
 export const WORLD_H = 400;
 
-/** One tick of player intent. Written before any system runs (input module, bots, tests). */
+// --- Input ---
+
+/**
+ * One press. `d0`..`d9`, `dot`, `back` edit the entry. `left` / `right` pick the wind
+ * hold's side. `enter` submits the step (SEND, on a hold step). `card` opens or shuts
+ * the dope card. `zoom` flips the power. `next` skips a wait. `opt0`..`opt3` answer a
+ * choice step by option index.
+ */
+export type Cmd =
+  | 'd0'
+  | 'd1'
+  | 'd2'
+  | 'd3'
+  | 'd4'
+  | 'd5'
+  | 'd6'
+  | 'd7'
+  | 'd8'
+  | 'd9'
+  | 'dot'
+  | 'back'
+  | 'left'
+  | 'right'
+  | 'enter'
+  | 'card'
+  | 'zoom'
+  | 'next'
+  | 'opt0'
+  | 'opt1'
+  | 'opt2'
+  | 'opt3';
+
+/** One tick of player intent. Written before any system runs (GameScene, bots, tests). */
 export interface Intent {
-  /** Stick/keys vector, each -1..1, length ≤ 1. Used when the target is null. */
+  /** Unused scaffold fields (movement). Nothing in this app writes them. */
   x: number;
   y: number;
-  /** Mouse mode: the playfield point to move toward; null on stick/keys. */
   targetX: number | null;
   targetY: number | null;
-  /** True on the tick the player taps, clicks or presses confirm. */
   action: boolean;
+  /** The press this tick, or null. `game.step` clears it after the systems have run. */
+  cmd: Cmd | null;
+  /**
+   * How far the view was dragged this tick, logical px (+x right, +y DOWN, as the finger
+   * moves). The scene moves with the finger, so the reticle's aim moves the other way.
+   * Cleared with `cmd`.
+   */
+  dragX: number;
+  dragY: number;
 }
 
-/** Every pooled entity. `active=false` means the slot is free. */
-export interface Body {
-  active: boolean;
-  id: EntityId;
-  /** Center, logical px. */
-  x: number;
-  y: number;
-  /** For render interpolation; set at the start of each tick by the owning system. */
-  prevX: number;
-  prevY: number;
-  /** px / second */
-  vx: number;
-  vy: number;
-  /** Collision radius. */
-  r: number;
+// --- The rifle (docs/design.md → "The rifle and the scope") ---
+
+export type UnitSystem = 'imperial' | 'metric';
+export type DragModel = 'G1' | 'G7';
+export type AngleUnit = 'mil' | 'moa';
+export type FocalPlane = 'ffp' | 'sfp';
+/** Reticle patterns, from `src/content/reticles.ts`. */
+export type PatternId = 'mildot' | 'milhash' | 'miltree' | 'moahash' | 'moatree';
+
+export interface Scope {
+  unit: AngleUnit;
+  plane: FocalPlane;
+  /** Always a pattern of `unit`. */
+  pattern: PatternId;
 }
 
-// --- PLACEHOLDER GAME: the first build wave replaces everything below with the real entities. ---
-
-export interface Player extends Body {
-  /** Seconds of invulnerability left after a hit (the sprite blinks). */
-  invulnT: number;
+/**
+ * One rifle profile, in its own unit system. Imperial: fps, inches, yards, °F, inHg, feet.
+ * Metric: m/s, cm, metres, °C, hPa, metres. Bullet weight is grains in both.
+ */
+export interface Rifle {
+  name: string;
+  system: UnitSystem;
+  /** Muzzle velocity. */
+  mv: number;
+  bc: number;
+  drag: DragModel;
+  /** Grains. */
+  weight: number;
+  /** Centre of the scope above the bore. */
+  sightHeight: number;
+  /** Zero range. */
+  zero: number;
+  temp: number;
+  /** Which of `pressure` (station pressure) and `altitude` (standard air at that height) is used. */
+  airBy: 'pressure' | 'altitude';
+  pressure: number;
+  altitude: number;
+  /** Relative humidity, 0..100. */
+  humidity: number;
+  scope: Scope;
 }
 
-export const FALLER_KINDS = ['good', 'bad'] as const;
-export type FallerKind = (typeof FALLER_KINDS)[number];
+// --- Questions ---
 
-export interface Faller extends Body {
-  kind: FallerKind;
-  /** Seconds alive, for animation. */
-  t: number;
+/** The six steel plates, from `src/content/plates.ts`. */
+export type PlateId = 'ipsc' | 'ipsc66' | 'round12' | 'square10' | 'round8' | 'diamond6';
+/** `bar`: a gauge plate, sized to a tolerance (docs/design.md → "Grading"). */
+export type PlateShape = 'ipsc' | 'rect' | 'round' | 'diamond' | 'bar';
+
+/**
+ * What is being asked. dope: your elevation at a stated range. windDope: your reference
+ * wind at a stated range. read: how many mils tall or wide. mill: how far. clock: what a
+ * direction is worth and which way to hold. call: a typed hold for a called wind at a
+ * stated range. whole: range it, then hold the wind in the reticle and send it.
+ */
+export type QuestionKind = 'dope' | 'windDope' | 'read' | 'mill' | 'clock' | 'call' | 'whole';
+
+/**
+ * One thing to answer. elev, windTyped, reading, range: typed on the pad. clockValue,
+ * clockHold: one of the options. windHold: drag the reticle, then `enter` sends the shot.
+ */
+export type StepKind =
+  'elev' | 'windTyped' | 'reading' | 'range' | 'clockValue' | 'clockHold' | 'windHold';
+
+/** A called wind: `speed` in mph (imperial) or m/s (metric), from `clock` o'clock (1..12). */
+export interface WindCall {
+  speed: number;
+  clock: number;
+}
+
+/** One shot of a string, made by `src/game/drill` and asked by the shot module. */
+export interface Question {
+  kind: QuestionKind;
+  /** Spaced-repetition items this question is graded on (one, or two for `whole`). */
+  items: number[];
+  steps: StepKind[];
+  /** The plate on show. Gauge questions (dope, windDope, call) show a `bar`. */
+  plate: PlateId | null;
+  shape: PlateShape;
+  /** The plate's real size, small units; 0 for a bar. */
+  sizeW: number;
+  sizeH: number;
+  /** What the plate subtends at the true range, mils. For a bar this is the tolerance window. */
+  plateW: number;
+  plateH: number;
+  /** The true range. */
+  range: number;
+  /** The range is told to the player (dope, windDope, call) rather than asked. */
+  rangeShown: boolean;
+  wind: WindCall | null;
+  /** read: which dimension is asked for. */
+  dim: 'h' | 'w';
+  /** The power the scope starts at: 1 low, 2 high. */
+  zoom: 1 | 2;
+}
+
+/** What is right, worked out when the question is asked. Angles in mils. */
+export interface Truth {
+  range: number;
+  /** Come-up for the true range, rounded to the scope's click. */
+  elev: number;
+  /** The wind hold, signed (+ = hold right), rounded to the click; 0 with no wind. */
+  wind: number;
+  /** read: the asked dimension's angle, exact. */
+  reading: number;
+  /** clock: 0 none, 1 half, 2 most, 3 full. */
+  clockValue: number;
+  /** clock: -1 hold left, 0 no hold, 1 hold right. */
+  clockHold: number;
+}
+
+/** What the player said. A field is NaN until its step has been answered. */
+export interface Said {
+  range: number;
+  /** Mils. */
+  elev: number;
+  /** Mils, signed (+ = hold right). */
+  wind: number;
+  /** Mils. */
+  reading: number;
+  clockValue: number;
+  clockHold: number;
+}
+
+/** What was off, for Mirage's correction. */
+export type MissCause =
+  'range' | 'elev' | 'wind' | 'windSide' | 'reading' | 'clockValue' | 'clockHold' | 'time';
+
+export interface ItemGrade {
+  item: number;
+  right: boolean;
+}
+
+/** The last graded question, kept for drawing and for Mirage. */
+export interface Grade {
+  right: boolean;
+  /** One entry per item in the question. */
+  items: ItemGrade[];
+  /** null when right. */
+  cause: MissCause | null;
+  /** A shot was flown (every kind but read, mill and clock). */
+  flown: boolean;
+  /** Where it landed relative to the plate's centre, mils (+x right, +y up). */
+  impactX: number;
+  impactY: number;
+  /** It struck the plate. Equal to `right` for a flown shot. */
+  hit: boolean;
+  truth: Truth;
+  said: Said;
+}
+
+/**
+ * Where the shot is.
+ * idle: waiting for the director to ask a question. ask: waiting on step `step`.
+ * flight: the bullet is in the air for `tof` seconds. feedback: graded, on show.
+ */
+export type ShotPhase = 'idle' | 'ask' | 'flight' | 'feedback';
+
+/** Written only by the shot module. */
+export interface Shot {
+  phase: ShotPhase;
+  /** Seconds spent in `phase`. */
+  phaseT: number;
+  q: Question | null;
+  truth: Truth;
+  /** Index into `q.steps` of the step being answered. */
+  step: number;
+  /** What is typed so far for this step, e.g. "58", "0.8". At most 5 characters. */
+  entry: string;
+  /** Wind side picked for a typed hold: -1 left, 1 right. */
+  side: -1 | 1;
+  /** Where the reticle's centre points, relative to the plate's centre, mils. */
+  aimX: number;
+  aimY: number;
+  /** 1 low power, 2 high. */
+  zoom: 1 | 2;
+  said: Said;
+  /** Elevation on the turret for the shot in flight, mils. */
+  dialed: number;
+  /** Time of flight of the shot in the air, seconds. */
+  tof: number;
+  /** null until the first question is graded. */
+  grade: Grade | null;
+  /** Questions finished since the world was made. */
+  count: number;
+}
+
+// --- Lessons ---
+
+export type LessonKind = 'open' | 'peek' | 'test' | 'review' | 'match';
+
+/** One string, from `src/content/course.ts`. */
+export interface LessonSpec {
+  id: string;
+  /** 1..10; 0 for Cold Bore. */
+  unit: number;
+  kind: LessonKind;
+  /** What every question is, or `byItem`: whatever the drawn item's kind calls for. */
+  ask: QuestionKind | 'byItem';
+  /** The items this string draws from. */
+  items: readonly number[];
+  /** Shots to finish; 0 = endless (the Match). */
+  target: number;
+}
+
+/** A miss, for the results screen. */
+export interface Miss {
+  item: number;
+  cause: MissCause;
+  /** What was said and what was right, already in display units, e.g. "520" / "585". */
+  said: string;
+  truth: string;
+}
+
+/** The Match's current stage. */
+export interface Stage {
+  /** 1-based; 0 outside the Match. */
+  n: number;
+  shots: number;
+  hits: number;
+  /** Seconds left on the par clock. */
+  timeLeft: number;
+}
+
+/** Written only by the lesson module (the director). */
+export interface Lesson {
+  spec: LessonSpec;
+  /** Questions graded. */
+  shots: number;
+  hits: number;
+  /** 3 in a Qualification, 0 elsewhere. `world.run.lives` is what is left. */
+  maxStrikes: number;
+  /** The dope card is on screen right now. */
+  cardOpen: boolean;
+  /** The player opened the card during this question: no credit for it. */
+  peeked: boolean;
+  /** Consecutive hits, and the best in this string. */
+  streak: number;
+  bestStreak: number;
+  /** Items whose strength went up this string. */
+  promoted: number;
+  /** Unique misses, oldest first, at most 12. */
+  misses: Miss[];
+  /** The string ended on the third miss. */
+  ceasedFire: boolean;
+  stage: Stage;
+  /** Cold Bore: how the first shot went; null until it is graded (and outside Cold Bore). */
+  coldBore: boolean | null;
+}
+
+/** Why Mirage is speaking; the keys of the line table in `src/content/mirage.ts`. */
+export type MirageMood =
+  | 'open'
+  | 'correct'
+  | 'praise'
+  | 'peek'
+  | 'strike'
+  | 'cease'
+  | 'pass'
+  | 'guilt'
+  | 'coldHit'
+  | 'coldMiss'
+  | 'stage';
+
+// --- Spaced repetition ---
+
+/** The player's memory: one entry per item, indexed by item id (length ITEM_COUNT). */
+export interface Memory {
+  /** 0 new .. 5 mastered. */
+  strength: number[];
+  /** Day number the item is next due. */
+  due: number[];
+  seen: number[];
+  wrong: number[];
 }
