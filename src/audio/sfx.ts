@@ -1,12 +1,14 @@
 import { getMixer, isRunning, type Mixer } from './audio';
 import { VoiceLimiter, xToPan } from './limiter';
 import {
+  clampDelay,
   clampPitch,
   presetDuration,
   SFX,
   SFX_LIMITS,
   voiceLength,
   voicePitch,
+  voiceStart,
   type SfxPreset,
   type SfxVoice,
 } from './presets';
@@ -25,6 +27,8 @@ export interface PlayOpts {
   pan?: number;
   /** Frequency multiplier for the tonal layers (1 = as written). */
   pitch?: number;
+  /** Seconds to wait, on the audio clock, before the preset starts. */
+  delay?: number;
 }
 
 // Filters follow the pitch so a pitched-up pluck keeps its timbre instead of
@@ -122,6 +126,10 @@ function scheduleVoice(
 /**
  * Plays a preset by id. Returns false if audio isn't unlocked yet, the id is
  * unknown, or the voice limiter refused it (3 per id, 30 ms apart).
+ *
+ * A delayed sound is scheduled now, so it is admitted now: it holds its voice
+ * from the request until its tail ends. That counts it a little early, but a
+ * ring still in the air can never be refused by one asked for after it.
  */
 export function play(id: string, opts?: PlayOpts): boolean {
   const m = getMixer();
@@ -137,7 +145,8 @@ export function play(id: string, opts?: PlayOpts): boolean {
   const { ctx } = m;
   const now = ctx.currentTime;
   const limits = (SFX_LIMITS as Record<string, { perId: number; minGap: number } | undefined>)[id];
-  if (!limiter.tryStart(id, now, durations.get(id)!, limits)) return false;
+  const delay = clampDelay(opts?.delay);
+  if (!limiter.tryStart(id, now, delay + durations.get(id)!, limits)) return false;
 
   let out: AudioNode = m.sfx;
   let panner: StereoPannerNode | null = null;
@@ -156,7 +165,7 @@ export function play(id: string, opts?: PlayOpts): boolean {
   for (const v of preset) {
     const reps = v.repeat ?? 1;
     for (let r = 0; r < reps; r++) {
-      const start = t0 + (v.delay ?? 0) + r * (v.repeatRate ?? 0);
+      const start = voiceStart(v, t0, r, delay);
       const track = v.wave === 'noise' ? 1 : pitch;
       const src = scheduleVoice(m, v, start, voicePitch(v, pitch, r), track, out);
       const end = start + voiceLength(v);
@@ -173,12 +182,16 @@ export function play(id: string, opts?: PlayOpts): boolean {
   return true;
 }
 
-const scratch: PlayOpts = { pan: 0, pitch: 1 };
+const scratch: PlayOpts = { pan: 0, pitch: 1, delay: 0 };
 
-/** Plays a world `sfx` event, panning by its playfield x and scaling its pitch. */
-export function playAt(id: string, x?: number, pitch?: number): boolean {
+/**
+ * Plays a world `sfx` event, panning by its playfield x and scaling its pitch,
+ * `delay` seconds from now.
+ */
+export function playAt(id: string, x?: number, pitch?: number, delay?: number): boolean {
   scratch.pan = x === undefined ? 0 : xToPan(x);
   scratch.pitch = pitch ?? 1;
+  scratch.delay = delay ?? 0;
   return play(id, scratch);
 }
 

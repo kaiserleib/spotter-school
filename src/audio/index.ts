@@ -31,13 +31,13 @@ export { currentSong, fadeTo, playSong, stop as stopMusic } from './music';
 
 /**
  * Subscribes audio to a world's events: every `sfx` event plays its preset
- * (panned by `x`, scaled by `pitch`) and `songRequested` switches the music.
+ * (panned by `x`, scaled by `pitch`, `delay` seconds late) and `songRequested` switches the music.
  * Returns an unsubscribe function; clearing the bus also detaches it.
  */
 export function attachAudio(events: EventBus<GameEvents>): () => void {
   const offs = [
     events.on('sfx', (e) => {
-      playAt(e.id, e.x, e.pitch);
+      playAt(e.id, e.x, e.pitch, e.delay);
     }),
     events.on('songRequested', (e) => music.playSong(e.id)),
     events.on('runOver', () => music.stop(0.6)),
