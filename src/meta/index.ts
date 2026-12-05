@@ -38,16 +38,6 @@ export { dayNumber } from './day';
 export { CORRUPT_BACKUP_KEY, SAVE_DEBOUNCE_MS, SAVE_KEY, SaveStore } from './save';
 export type { SaveStoreOptions } from './save';
 
-/** Scaffold leftover: what `recordRun` returns. Goes with it (T21). */
-export interface RunResult {
-  score: number;
-  /** Best score after this run. */
-  best: number;
-  /** Best score before it. */
-  prevBest: number;
-  newBest: boolean;
-}
-
 const listeners = new Set<(save: SaveData) => void>();
 let store = attach(new SaveStore(new MemoryStorage()));
 /** Set by `useMemorySave`: `loadSave` then leaves platform storage alone. */
@@ -170,16 +160,6 @@ export function recordLesson(summary: LessonSummary, memory: Memory, today: numb
   const { save, result } = applyLesson(store.data, summary, memory, today);
   store.set(save);
   return result;
-}
-
-/** Scaffold leftover, still called by GameScene until T21 switches it to `recordLesson`. */
-export function recordRun(score: number): RunResult {
-  const s = store.data;
-  const n = Number.isFinite(score) ? Math.max(0, Math.floor(score)) : 0;
-  const prevBest = s.progress.highScore;
-  const best = Math.max(prevBest, n);
-  store.set({ ...s, progress: { ...s.progress, highScore: best } });
-  return { score: n, best, prevBest, newBest: n > prevBest };
 }
 
 // --- Queries ---

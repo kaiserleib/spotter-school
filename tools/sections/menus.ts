@@ -1,9 +1,16 @@
 import '../../src/art';
+import { UNITS } from '../../src/content/course';
+import { XP } from '../../src/content/xp';
 import type { Scene } from '../../src/engine/scene';
+import type { LessonSummary } from '../../src/game/lesson';
 import { CanvasRenderer } from '../../src/gfx/canvasRenderer';
 import { DUSK, OKAY, RUST } from '../../src/gfx/palette';
 import type { Renderer } from '../../src/gfx/renderer';
 import { drawBar } from '../../src/gfx/ui';
+import { applyLesson, type SaveData } from '../../src/meta';
+import { CourseScene } from '../../src/scenes/CourseScene';
+import type { ResultsData } from '../../src/scenes/flow';
+import { PauseOverlay } from '../../src/scenes/PauseOverlay';
 import { ResultsOverlay } from '../../src/scenes/ResultsOverlay';
 import { SettingsOverlay } from '../../src/scenes/SettingsOverlay';
 import { TitleScene } from '../../src/scenes/TitleScene';
@@ -11,6 +18,7 @@ import {
   BANDS_GOLD,
   BANDS_PAPER,
   BANDS_RUST,
+  debugSave,
   DIM,
   drawBackdrop,
   drawBigText,
@@ -113,15 +121,95 @@ function drawButtons(r: Renderer, t: number): void {
   drawButton(r, box(20, 272, 200, 26), 'CALL TO ACTION', { focused: true, tone: 'gold', t });
 }
 
-// The theme kit, then the menu screens drawn by the real scenes (display only: nothing
-// here takes input).
+const TODAY = 20000;
+
+/** A Qualification passed with one miss, as the save would record it for a `mid` player. */
+function passData(): ResultsData {
+  const save = debugSave('mid', TODAY);
+  const summary: LessonSummary = {
+    lessonId: 'u5-test',
+    completed: true,
+    ceasedFire: false,
+    shots: 15,
+    hits: 14,
+    xp: 14 * XP.hit.test + XP.lessonDone + XP.testPassed,
+    promoted: 4,
+    bestStreak: 9,
+    coldBore: null,
+    stages: 0,
+    bestStage: 0,
+  };
+  const mill = UNITS[4]?.items[3] ?? 0;
+  return {
+    launch: { lessonId: summary.lessonId },
+    summary,
+    result: applyLesson(save, summary, save.memory, TODAY).result,
+    misses: [{ item: mill, cause: 'range', said: '520 YD', truth: '585 YD' }],
+    system: 'imperial',
+  };
+}
+
+/** The third miss: a cease-fire, with what was said and what was right. */
+function ceaseData(): ResultsData {
+  const save = debugSave('mid', TODAY);
+  const summary: LessonSummary = {
+    lessonId: 'u6-test',
+    completed: false,
+    ceasedFire: true,
+    shots: 9,
+    hits: 6,
+    xp: 6 * XP.hit.test,
+    promoted: 1,
+    bestStreak: 4,
+    coldBore: null,
+    stages: 0,
+    bestStage: 0,
+  };
+  const clock = UNITS[5]?.items ?? [];
+  const read = UNITS[2]?.items[1] ?? 0;
+  return {
+    launch: { lessonId: summary.lessonId },
+    summary,
+    result: applyLesson(save, summary, save.memory, TODAY).result,
+    misses: [
+      { item: clock[1] ?? 0, cause: 'clockValue', said: 'FULL', truth: 'HALF' },
+      { item: clock[6] ?? 0, cause: 'clockHold', said: 'LEFT', truth: 'RIGHT' },
+      { item: read, cause: 'reading', said: '2.5 MIL', truth: '3.0 MIL' },
+      { item: clock[3] ?? 0, cause: 'time', said: '', truth: '' },
+    ],
+    system: 'imperial',
+  };
+}
+
+function entered<T extends Scene>(scene: T, data?: unknown): T {
+  scene.enter(data);
+  return scene;
+}
+
+/** How long a results screen runs before it starts again, so the patch drop can be watched. */
+const RESULTS_LOOP = 8;
+
+// The theme kit, then the menu screens drawn by the real scenes over crafted saves
+// (display only: nothing here takes input).
 registerGallerySection('Menus', (root, g) => {
-  const results = new ResultsOverlay();
-  results.enter({ launch: {}, result: { score: 1230, best: 1230, prevBest: 800, newBest: true } });
-  const screens: [string, Scene][] = [
-    ['Title', new TitleScene()],
-    ['Settings', new SettingsOverlay()],
-    ['Results', results],
+  const save = (id: 'fresh' | 'mid' | 'all'): { save: SaveData; today: number } => ({
+    save: debugSave(id, TODAY),
+    today: TODAY,
+  });
+  const away = { save: debugSave('mid', TODAY - 4), today: TODAY };
+  const screens: [string, () => Scene, number][] = [
+    ['Title: a new player', () => entered(new TitleScene(), save('fresh')), 0],
+    ['Title: mid, here yesterday', () => entered(new TitleScene(), save('mid')), 0],
+    ['Title: five days away (guilt)', () => entered(new TitleScene(), away), 0],
+    ['Title on a tall phone (520)', () => entered(new TitleScene(), save('all')), 0],
+    ['Course: fresh', () => entered(new CourseScene(), save('fresh')), 0],
+    ['Course: mid', () => entered(new CourseScene(), save('mid')), 0],
+    ['Course: all', () => entered(new CourseScene(), save('all')), 0],
+    ['Results: a pass with a patch', () => entered(new ResultsOverlay(), passData()), RESULTS_LOOP],
+    ['Results: cease-fire', () => entered(new ResultsOverlay(), ceaseData()), RESULTS_LOOP],
+    ['Pause', () => entered(new PauseOverlay(), {}), 0],
+    ['Pause in the Match', () => entered(new PauseOverlay(), { endless: true }), 0],
+    ['Settings', () => new SettingsOverlay(), 0],
   ];
   const zoom = Math.min(g.zoom, 2);
   const grid = el('div', { class: 'grid' });
@@ -137,19 +225,26 @@ registerGallerySection('Menus', (root, g) => {
     grid.append(el('div', { class: 'card' }, el('h3', { text: name }), c.canvas));
     return { draw, r: new CanvasRenderer(c.ctx) };
   });
-  const views = screens.map(([name, scene]) => {
-    const c = pixelCanvas(240, 400, zoom, DUSK.outline);
+  const views = screens.map(([name, make, loop]) => {
+    const h = name.includes('520') ? 520 : 400;
+    const c = pixelCanvas(240, h, zoom, DUSK.outline);
     grid.append(el('div', { class: 'card' }, el('h3', { text: name }), c.canvas));
-    return { scene, c, r: new CanvasRenderer(c.ctx) };
+    return { make, loop, scene: make(), age: 0, h, c, r: new CanvasRenderer(c.ctx) };
   });
   root.append(grid);
   g.animate((dt, t) => {
     for (const k of kits) k.draw(k.r, t);
     for (const v of views) {
-      v.scene.update(Math.min(dt, 0.05));
+      const step = Math.min(dt, 0.05);
+      v.age += step;
+      if (v.loop > 0 && v.age >= v.loop) {
+        v.scene = v.make();
+        v.age = 0;
+      }
+      v.scene.update(step);
       // Overlays draw over a frozen game; stand in for it with the shooting mat's colour.
       v.c.ctx.fillStyle = DUSK.dark;
-      v.c.ctx.fillRect(0, 0, 240, 400);
+      v.c.ctx.fillRect(0, 0, 240, v.h);
       v.scene.render(v.r, 1);
     }
   });

@@ -131,7 +131,6 @@ export function applyLesson(
     best: newBest ? { ...prev.best, [id]: hits } : prev.best,
     patches: patchUnit ? [...prev.patches, patchUnit] : prev.patches,
     xp: prev.xp + xp,
-    highScore: prev.highScore,
   });
 
   const cold =

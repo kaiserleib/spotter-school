@@ -77,7 +77,7 @@ src/
   input/                  keyboard and pointer plumbing (the scaffold's stick is unused: GameScene writes the Intent)
   meta/                   save schema, SaveStore, the app-wide save API
   ui/                     menu model, MenuScene base, drawing helpers, logo, settings model
-  scenes/                 Boot, Title, Game, Pause, Settings, Results, flow.ts (routing)
+  scenes/                 Boot, Onboarding, Title, Course, Rifle, Card, Stats, Game, Pause, Settings, Results, flow.ts (routing), the course and title models
   platform/               storage, haptics, lifecycle, orientation, store: web/ and capacitor/
   debug/                  URL flags, perf overlay
 tools/                    gallery and audio dev pages, PWA plugin, release and ad tooling
@@ -97,7 +97,7 @@ The contracts are `src/sim/types.ts`, `src/sim/world.ts`, `src/engine/events.ts`
 Angles in the sim are **mils**; the scope's unit is only for typing and showing (`toUnit`, `toMils`, `formatAngle` in `src/optics`). Ranges are in the rifle's range unit (yards or metres) and plate sizes in its small unit (inches or cm). Through the scope +x is right and **+y is up**.
 
 ### `Intent` (`sim/types.ts`)
-`world.input.cmd` is the one press this tick, a `Cmd` (`d0`..`d9`, `dot`, `back`, `left`, `right`, `enter`, `card`, `zoom`, `next`, `opt0`..`opt3`) or null. `world.input.dragX/dragY` is how far the scope was dragged this tick, logical px, +y down. `GameScene` writes all three before each tick from taps (`cmdAt` in `game/pad`), keys (`cmdForKey`) and pointer moves that began inside the scope (`inScope`); bots and tests write them directly; `game.step` clears them after the systems have run. A system that is not waiting for a command treats it as nothing. The scaffold's movement fields are still on the type and unused.
+`world.input.cmd` is the one press this tick, a `Cmd` (`d0`..`d9`, `dot`, `back`, `left`, `right`, `enter`, `card`, `zoom`, `next`, `opt0`..`opt3`) or null. `world.input.dragX/dragY` is how far the scope was dragged this tick, logical px, +y down. `GameScene` writes all three before each tick from taps (`cmdAt` in `game/pad`), keys (`cmdForKeyIn`) and pointer moves that began inside the scope (`inScope`); bots and tests write them directly; `game.step` clears them after the systems have run. A system that is not waiting for a command treats it as nothing. The scaffold's movement fields are still on the type and unused.
 
 ### `World` (`sim/world.ts`)
 `tick`, `time`, `rng` (the only randomness in the sim), `events`, `input`, `phase` (`play` / `over`), `god` (misses don't count), `run` (`seed`, `score` = XP this string, `lives` = misses left, `time`), `nextId()`, `today` (the day number, injected so the sim never reads a clock), `rifle` and `solver` (read-only for the run), and three pieces of state, each with one writer:
@@ -164,7 +164,7 @@ All tunables live in `src/content/*.ts` as typed `const` records, never inside s
 - Per-world module state goes in a `WeakMap<World, State>` (or on the world, as a contract change), never in module-level variables: tests build many worlds.
 - Sounds: `world.events.emit('sfx', { id, x })`. Ids are the keys of `SFX` in `src/audio/presets.ts`; an unknown id warns once and is silent, so an id can be emitted before its preset lands.
 - Songs: `world.events.emit('songRequested', { id })` (ids: `src/audio/songs/index.ts`). Song format: one step string per channel (`p1`, `p2`, `tri`, `noise`), notes like `C4`, `.` rest, `-` hold; see `src/audio/songs/theme.ts`.
-- Saves: read and write through `src/meta` (`getSave`, `updateSettings`, `recordRun`…), never storage directly. Every field is normalized on load, so add fields with defaults.
+- Saves: read and write through `src/meta` (`getSave`, `updateSettings`, `recordLesson`…), never storage directly. Every field is normalized on load, so add fields with defaults.
 - Menus extend `MenuScene` (`src/ui/menuScene.ts`); scene changes go through `flow` (`src/scenes/flow.ts`) and `later()`.
 
 ## Dev URL flags
@@ -181,7 +181,7 @@ Parsed in `src/debug/flags.ts`. Dev builds only, except `?seed`.
 | `?t=N` | **Jump to moment:** start the string with `N` shots already counted (`flow.launch({ lessonId, startT })` → `startRun(world, startT)`). Store screenshots and ad capture depend on it |
 | `?day=N` | Shift today's day number by `N` days, to test streaks and due dates |
 | `?sandbox` | Boot straight into the Match |
-| `?save=fresh` / `?save=all` | A throwaway in-memory save: a new player, or one who has everything (`src/ui/debugSaves.ts`). The stored save is untouched |
+| `?save=fresh` / `?save=mid` / `?save=all` | A throwaway in-memory save: a new player (not onboarded, so it boots to onboarding), one four units in, or one who has everything (`src/ui/debugSaves.ts`). The stored save is untouched |
 | `?mute` | Start with audio muted |
 | `?h=480` | Force the logical buffer height (400..520), for HUD layout checks |
 
@@ -193,8 +193,8 @@ On `window` in dev builds (`src/main.ts`). **This is a contract**: `e2e/helpers.
 |---|---|
 | `__scene.name()` | Class name of the top scene: `'BootScene'`, `'OnboardingScene'`, `'TitleScene'`, `'CourseScene'`, `'RifleScene'`, `'CardScene'`, `'StatsScene'`, `'GameScene'`, `'PauseOverlay'`, `'SettingsOverlay'`, `'ResultsOverlay'` |
 | `__scene.depth()` | Scenes on the stack |
-| `__scene.items()` | The top menu's items: `{ id, x, y, w, h, cssX, cssY }[]` (buffer px, plus the CSS-px centre to click); `[]` outside menus |
-| `__scene.flow` | The scene router (`flow.launch({ lessonId, seed, startT })`, `flow.title()`…) |
+| `__scene.items()` | The top menu's items: `{ id, x, y, w, h, cssX, cssY }[]` (buffer px, plus the CSS-px centre to click); `[]` outside menus. On the course a string scrolled out of the list sits at -1000: focus it with the arrow keys first |
+| `__scene.flow` | The scene router: `flow.launch({ lessonId, seed, startT })`, `flow.title()`, `flow.course()`, `flow.rifle()`, `flow.card()`, `flow.stats()`, `flow.onboarding()`, `flow.settings()` |
 | `__game.world` | The running `World`, also under a pause or results overlay; `null` in menus |
 | `__game.pause()` | `{ cssX, cssY }`: centre of the HUD pause button |
 | `__perf()` | With `?perf` or `?debug`: the last one-second window (`fps`, `tps`, `sim`, `render`, `frame` ms and maxima), `entities`, `particles`, and `run` (totals since `__perf.reset()`) |

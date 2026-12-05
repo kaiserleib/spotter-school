@@ -9,8 +9,8 @@ async function flush(): Promise<void> {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 }
 
-function withBest(save: SaveData, highScore: number): SaveData {
-  return { ...save, progress: { ...save.progress, highScore } };
+function withBest(save: SaveData, xp: number): SaveData {
+  return { ...save, progress: { ...save.progress, xp } };
 }
 
 function fakeLifecycle(): Lifecycle & { pause(): void; pauseCbs: Set<() => void> } {
@@ -52,7 +52,7 @@ describe('SaveStore', () => {
     await a.saveNow();
 
     const b = new SaveStore(mem);
-    expect((await b.load()).progress.highScore).toBe(6);
+    expect((await b.load()).progress.xp).toBe(6);
   });
 
   it('repairs a malformed but parseable save on load', async () => {
@@ -61,7 +61,7 @@ describe('SaveStore', () => {
     const store = new SaveStore(mem);
     const save = await store.load();
     expect(save.settings.musicVolume).toBe(1);
-    expect(save.progress.highScore).toBe(0);
+    expect(save.progress.xp).toBe(0);
     expect(store.recovered).toBe(false);
     expect(mem.data.has(CORRUPT_BACKUP_KEY)).toBe(false);
   });
@@ -81,7 +81,7 @@ describe('SaveStore', () => {
     await flush();
     expect(setSpy).toHaveBeenCalledTimes(1);
     expect(store.pending).toBe(false);
-    expect(JSON.parse(mem.data.get(SAVE_KEY) as string).progress.highScore).toBe(4);
+    expect(JSON.parse(mem.data.get(SAVE_KEY) as string).progress.xp).toBe(4);
   });
 
   it('saveNow writes immediately and cancels the pending debounce', async () => {
@@ -124,7 +124,7 @@ describe('SaveStore', () => {
     store.set(withBest(store.data, 9));
     lifecycle.pause();
     await flush();
-    expect(JSON.parse(mem.data.get(SAVE_KEY) as string).progress.highScore).toBe(9);
+    expect(JSON.parse(mem.data.get(SAVE_KEY) as string).progress.xp).toBe(9);
     expect(store.pending).toBe(false);
 
     off();
@@ -201,13 +201,13 @@ describe('SaveStore', () => {
     expect(resolvers.length).toBe(2);
     resolvers[1]?.();
     await second;
-    expect(JSON.parse(mem.data.get(SAVE_KEY) as string).progress.highScore).toBe(3);
+    expect(JSON.parse(mem.data.get(SAVE_KEY) as string).progress.xp).toBe(3);
   });
 
   it('notifies listeners on load and set, until unsubscribed', async () => {
     const store = new SaveStore(new MemoryStorage());
     const seen: number[] = [];
-    const off = store.onChange((s) => seen.push(s.progress.highScore));
+    const off = store.onChange((s) => seen.push(s.progress.xp));
     await store.load();
     store.set(withBest(store.data, 2));
     store.update((s) => withBest(s, 3));

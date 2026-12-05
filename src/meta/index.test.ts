@@ -28,7 +28,6 @@ import {
   profiles,
   rank,
   recordLesson,
-  recordRun,
   resetProgress,
   resetSave,
   resetSaveForTests,
@@ -200,14 +199,6 @@ describe('save API', () => {
     await resetSave();
     expect(totalXp()).toBe(0);
     expect(profiles().every((p) => p !== null)).toBe(true);
-  });
-
-  it('recordRun (scaffold leftover) keeps the best score and nothing else changes', () => {
-    expect(recordRun(120)).toEqual({ score: 120, best: 120, prevBest: 0, newBest: true });
-    expect(recordRun(80)).toEqual({ score: 80, best: 120, prevBest: 120, newBest: false });
-    expect(recordRun(NaN).score).toBe(0);
-    expect(getSave().progress.highScore).toBe(120);
-    expect(totals().strings).toBe(0);
   });
 
   it('notifies listeners across a memory-save swap', () => {

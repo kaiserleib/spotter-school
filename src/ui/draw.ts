@@ -1,16 +1,5 @@
 import { drawText, getFont, measure } from '../gfx/font';
-import {
-  CYAN,
-  DUSK,
-  GOLD as GOLD_RAMP,
-  INK,
-  PAPER,
-  PINK,
-  RUST,
-  UI,
-  VIOLET,
-  type ColorRamp,
-} from '../gfx/palette';
+import { DUSK, GOLD as GOLD_RAMP, INK, PAPER, RUST, UI, type ColorRamp } from '../gfx/palette';
 import type { Renderer, TextOpts } from '../gfx/renderer';
 import { getCompiled } from '../gfx/spriteCache';
 import { drawCursor, drawWindow } from '../gfx/ui';
@@ -22,11 +11,6 @@ export const TEXT = UI.text;
 export const DIM = UI.textDim;
 export const GOLD = UI.textGold;
 export const ITEM = PAPER.light;
-
-// The scaffold's scenes still pass neon ramps and colours. Until the menus ticket (T21)
-// rewrites them, read those as this theme's defaults. T21: delete both once nothing passes them.
-const SCAFFOLD_ACCENTS: readonly ColorRamp[] = [CYAN, PINK, VIOLET];
-const SCAFFOLD_TEXT: Readonly<Record<string, string>> = { [PINK.light]: RUST.hot };
 
 /** Darkens everything drawn so far (overlays over a frozen scene). */
 export function dim(r: Renderer, alpha = 0.6): void {
@@ -49,7 +33,7 @@ export function drawPanel(
   h: number,
   accent?: ColorRamp,
 ): void {
-  const plain = !accent || accent === GOLD_RAMP || SCAFFOLD_ACCENTS.includes(accent);
+  const plain = !accent || accent === GOLD_RAMP;
   drawWindow(r, x, y, w, h, plain ? UI.border : accent.base);
 }
 
@@ -178,7 +162,7 @@ export function drawButton(r: Renderer, it: MenuItem, text: string, o: ButtonOpt
   else if (o.focused && !off) drawSelectBar(r, it.x, it.y, it.w, it.h, o.t);
   // The gold face is too light for paper text: ink, with no shadow under it.
   const ink = !o.bare && tone === 'gold' && down === 0;
-  const given = o.color === undefined ? undefined : (SCAFFOLD_TEXT[o.color] ?? o.color);
+  const given = o.color;
   const color = given ?? (ink ? INK : o.focused && !off ? PAPER.hot : ITEM);
   const ty = textY(it.y, it.h) + down;
   if (o.value !== undefined) {
@@ -329,9 +313,6 @@ export function rampBands(a: ColorRamp): readonly string[] {
 export const BANDS_GOLD: readonly string[] = rampBands(GOLD_RAMP);
 export const BANDS_PAPER: readonly string[] = rampBands(PAPER);
 export const BANDS_RUST: readonly string[] = rampBands(RUST);
-/** The scaffold's names, kept for its scenes: paper and rust. */
-export const BANDS_CYAN = BANDS_PAPER;
-export const BANDS_PINK = BANDS_RUST;
 
 /** `str` scaled up with banded colors and a 1 px outline, cached. 1 px larger than the text all round. */
 export function bigTextCanvas(

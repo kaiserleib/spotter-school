@@ -107,6 +107,25 @@ export const MIRAGE_LINES: Readonly<Record<MirageMood, readonly string[]>> = {
 };
 
 /**
+ * The title screen, when there is nothing to scold: `fresh` for a player who has never
+ * finished a string, `back` for one who was here today or yesterday. (Two days or more
+ * away is `MIRAGE_LINES.guilt`.)
+ */
+export const TITLE_LINES: Readonly<Record<'fresh' | 'back', readonly string[]>> = {
+  fresh: [
+    "I'M MIRAGE. I SPOT. YOU SHOOT.",
+    'NEW SHOOTER. GOOD. NO BAD HABITS YET.',
+    'WELCOME TO THE LINE. NO HURRY.',
+  ],
+  back: [
+    "YOU'RE BACK. THE STEEL IS WHERE YOU LEFT IT.",
+    "RANGE IS HOT. WHEN YOU'RE READY.",
+    'SAME STEEL. NEW WIND. PICK A STRING.',
+    'ON TIME. I NOTICED. CARRY ON.',
+  ],
+};
+
+/**
  * The placeholders a correction for each cause may use; the mascot module must be able to
  * fill all of them for any miss with that cause.
  *

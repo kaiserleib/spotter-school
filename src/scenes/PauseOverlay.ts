@@ -1,8 +1,7 @@
 import { resumeAudio, suspendAudio } from '../audio';
-import { CYAN } from '../gfx/palette';
 import type { Renderer } from '../gfx/renderer';
 import {
-  BANDS_CYAN,
+  BANDS_PAPER,
   dim,
   drawBigText,
   drawButton,
@@ -18,16 +17,32 @@ const LABELS: Readonly<Record<string, string>> = {
   resume: 'RESUME',
   restart: 'RESTART',
   settings: 'SETTINGS',
+  end: 'END MATCH',
   quit: 'QUIT',
 };
 const ROW = 28;
 
-/** Over a frozen GameScene: resume, restart the run, settings, or quit to the title. */
+/** The pause menu's items, top to bottom; `endless` is the Match, which adds END MATCH. */
+export function pauseItems(endless: boolean): string[] {
+  return Object.keys(LABELS).filter((id) => endless || id !== 'end');
+}
+
+export interface PauseData {
+  /** Draw the Match's menu with no string under it (the gallery). */
+  endless?: boolean;
+}
+
+/**
+ * Over a frozen GameScene: resume, restart the string, settings, or quit to the course.
+ * The Match has no end of its own, so there END MATCH finishes it and the results follow.
+ */
 export class PauseOverlay extends MenuScene {
   private game: GameScene | null = null;
+  private endless = false;
   private boxY = 0;
   private boxH = 0;
   private closing = false;
+  private held = false;
 
   constructor() {
     super();
@@ -35,17 +50,24 @@ export class PauseOverlay extends MenuScene {
   }
 
   override enter(data?: unknown): void {
-    this.game = (data as GameScene | undefined) ?? null;
-    // Holds the song in place and mutes it; menu sounds keep playing.
-    suspendAudio();
+    const d = data as GameScene | PauseData | undefined;
+    if (d && 'quit' in d) {
+      this.game = d;
+      this.endless = d.endless;
+      // Holds the song in place and mutes it; menu sounds keep playing.
+      suspendAudio();
+      this.held = true;
+    } else {
+      this.endless = d?.endless ?? false;
+    }
   }
 
   override exit(): void {
-    resumeAudio();
+    if (this.held) resumeAudio();
   }
 
   protected layout(w: number, h: number): void {
-    const ids = Object.keys(LABELS);
+    const ids = pauseItems(this.endless);
     this.boxH = 34 + ids.length * ROW + 8;
     this.boxY = Math.floor((h - this.boxH) / 2);
     this.menu.setItems(
@@ -59,15 +81,23 @@ export class PauseOverlay extends MenuScene {
       this.back();
       return;
     }
-    sfx('ui_confirm');
+    sfx('ui_select');
+    const game = this.game;
     if (it.id === 'settings') {
-      this.later(() => flow.settings());
+      // No RESET PROGRESS from inside a string: its memory would be written straight back.
+      this.later(() => flow.settings({ inRun: game !== null }));
       return;
     }
     this.closing = true;
-    const relaunch = this.game?.relaunch ?? {};
-    if (it.id === 'restart') this.later(() => flow.launch(relaunch));
-    else this.later(() => flow.title());
+    if (!game) this.later(() => flow.course());
+    else if (it.id === 'restart') this.later(() => game.restart());
+    else if (it.id === 'end') {
+      this.later(() => {
+        // Nothing shot: there is no match to end, so it leaves like any other string.
+        if (game.endMatch()) flow.closeOverlay();
+        else game.quit();
+      });
+    } else this.later(() => game.quit());
   }
 
   protected override back(): void {
@@ -80,8 +110,8 @@ export class PauseOverlay extends MenuScene {
   protected draw(r: Renderer): void {
     dim(r, 0.55);
     const w = r.width;
-    drawPanel(r, 38, this.boxY, w - 76, this.boxH, CYAN);
-    drawBigText(r, 'PAUSED', w / 2, this.boxY + 11, 2, BANDS_CYAN);
+    drawPanel(r, 38, this.boxY, w - 76, this.boxH);
+    drawBigText(r, 'PAUSED', w / 2, this.boxY + 11, 2, BANDS_PAPER);
     for (const it of this.menu.items) {
       drawButton(r, it, LABELS[it.id] ?? it.id, {
         focused: this.focused(it.id),

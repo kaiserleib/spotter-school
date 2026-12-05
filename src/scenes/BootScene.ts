@@ -2,15 +2,15 @@ import { MATCH_ID } from '../content/course';
 import { flags } from '../debug/flags';
 import type { Scene } from '../engine/scene';
 import type { Renderer } from '../gfx/renderer';
-import { loadSave, useMemorySave } from '../meta';
+import { isOnboarded, loadSave, useMemorySave } from '../meta';
 import { platform } from '../platform';
 import { debugSave, GAME_TITLE } from '../ui';
-import { flow } from './flow';
+import { flow, today } from './flow';
 
 /**
- * Loads the save, then hands over to the title screen, or straight into a run with
- * `?sandbox` or `?t=` (which the feature tickets' test keys, store screenshots and
- * ad capture rely on).
+ * Loads the save, then hands over: straight into a string with `?lesson=`, `?t=` or
+ * `?sandbox` (which store screenshots and ad capture rely on), to onboarding for a
+ * player who has not picked a rifle yet, otherwise to the title.
  */
 export class BootScene implements Scene {
   private ready = false;
@@ -25,7 +25,7 @@ export class BootScene implements Scene {
     void platform.orientation.lockPortrait();
     try {
       // Crafted saves live in memory so they never overwrite the real one.
-      if (flags.save) useMemorySave(debugSave(flags.save));
+      if (flags.save) useMemorySave(debugSave(flags.save, today()));
       await loadSave();
     } catch (e) {
       console.error('Save failed to load; continuing with defaults', e);
@@ -42,7 +42,8 @@ export class BootScene implements Scene {
         lessonId: flags.lesson ?? (flags.sandbox ? MATCH_ID : undefined),
         startT: flags.t ?? 0,
       });
-    } else flow.title();
+    } else if (!isOnboarded()) flow.onboarding();
+    else flow.title();
   }
 
   render(r: Renderer): void {

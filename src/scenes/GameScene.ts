@@ -1,26 +1,28 @@
 import { attachAudio } from '../audio';
+import { REVIEW_ID } from '../content/course';
 import { TIMING } from '../content/timing';
 import { flags } from '../debug/flags';
 import { randomSeedString } from '../engine/rng';
 import type { Scene, ScenePointer } from '../engine/scene';
 import { createGame, type Game } from '../game/game';
 import { hudLayout, hudPauseHit } from '../game/hud';
-import { startRun } from '../game/lesson';
-import { cmdAt, cmdForKey, inScope } from '../game/pad';
+import { cashOut, startRun, summarize } from '../game/lesson';
+import { cmdAt, cmdForKeyIn, inScope } from '../game/pad';
+import { coldBoreSpec } from '../game/srs';
 import type { Renderer } from '../gfx/renderer';
 import { input } from '../input';
-import { dayNumber, recordRun, type RunResult } from '../meta';
+import { activeRifle, getMemory, passedUnits, recordLesson } from '../meta';
 import { SCOPE_VIEW } from '../content/grading';
 import type { Cmd } from '../sim/types';
 import type { World } from '../sim/world';
-import { flow } from './flow';
+import { flow, today, type ResultsData } from './flow';
 
 export interface GameSceneData {
   /** Lesson id from `content/course.ts`; default the first lesson. */
   lessonId?: string;
   /** Default: `?seed=`, else a fresh random seed, so no two lessons deal alike. */
   seed?: string;
-  /** Start with this many hands already counted ("jump to moment", `?t=`). */
+  /** Start with this many shots already counted ("jump to moment", `?t=`). */
   startT?: number;
 }
 
@@ -33,9 +35,10 @@ const NUDGES: Readonly<Record<string, readonly [number, number]>> = {
 };
 
 /**
- * Owns one lesson: a `Game` from launch until the lesson ends or the player leaves.
- * Pause and results are overlays pushed over this scene; it doesn't update while one
- * is up, which is what pauses the sim.
+ * Owns one string: a `Game` from launch until the string ends or the player leaves, built
+ * with the player's rifle and memory, and recorded into the save when it is over. Pause
+ * and results are overlays pushed over this scene; it doesn't update while one is up,
+ * which is what pauses the sim.
  */
 export class GameScene implements Scene {
   /** The lesson in progress, also while an overlay is on top of it (dev hooks, lifecycle). */
@@ -54,7 +57,11 @@ export class GameScene implements Scene {
   private lastY = 0;
   private dragX = 0;
   private dragY = 0;
-  private result: RunResult | null = null;
+  private today = 0;
+  /** The string has been written to the save, finished or not: it is never written twice. */
+  private recorded = false;
+  /** Set when the string ends by itself; the overlay opens once the ending has played out. */
+  private results: ResultsData | null = null;
   private overT = 0;
 
   get world(): World | null {
@@ -68,11 +75,20 @@ export class GameScene implements Scene {
 
   enter(data?: unknown): void {
     this.data = (data ?? {}) as GameSceneData;
+    this.today = today();
+    const memory = getMemory();
     this.game = createGame({
       seed: this.data.seed ?? flags.seed ?? randomSeedString(),
       god: flags.god,
       lessonId: this.data.lessonId,
-      today: dayNumber() + flags.day,
+      // Cold Bore's pool and length come from what is due in the save today.
+      spec:
+        this.data.lessonId === REVIEW_ID
+          ? coldBoreSpec(memory, passedUnits(), this.today)
+          : undefined,
+      memory,
+      today: this.today,
+      rifle: activeRifle(),
     });
     const w = this.game.world;
     GameScene.current = this;
@@ -82,14 +98,24 @@ export class GameScene implements Scene {
     this.dragging = false;
     this.dragX = 0;
     this.dragY = 0;
-    this.result = null;
+    this.recorded = false;
+    this.results = null;
     w.events.on('pauseRequested', () => {
       this.pauseWanted = true;
     });
     w.events.on('runOver', (e) => {
-      if (this.result) return;
-      // Saved right away: a closed tab mustn't lose the lesson.
-      this.result = recordRun(w.run.score);
+      if (this.recorded) return;
+      this.recorded = true;
+      // Saved right away: a closed tab mustn't lose the string.
+      const summary = summarize(w, e.victory);
+      this.results = {
+        launch: this.relaunch,
+        summary,
+        result: recordLesson(summary, w.memory, this.today),
+        misses: w.lesson.misses.map((m) => ({ ...m })),
+        system: w.rifle.system,
+      };
+      // The cease-fire dim, the mark and the HUD's sparks play out before the overlay.
       this.overT = e.victory ? TIMING.overVictory : TIMING.overCeaseFire;
     });
     startRun(w, this.data.startT ?? 0);
@@ -106,16 +132,55 @@ export class GameScene implements Scene {
     this.game = null;
   }
 
+  /** The Match has no end of its own: the pause menu offers END MATCH. */
+  get endless(): boolean {
+    return this.world?.lesson.spec.kind === 'match';
+  }
+
+  /** Banks an unfinished string: memory, XP and shot counts are kept, completion is not. */
+  private abandon(): void {
+    const w = this.world;
+    if (!w || this.recorded) return;
+    this.recorded = true;
+    // Nothing shot, nothing learned: the save is left alone.
+    if (w.lesson.shots > 0) recordLesson(summarize(w, false), w.memory, this.today);
+  }
+
+  /** Leaves the string for the course. What was learned so far is kept. */
+  quit(): void {
+    this.abandon();
+    flow.course();
+  }
+
+  /** Starts the same string afresh. What was learned so far is kept. */
+  restart(): void {
+    const again = this.relaunch;
+    this.abandon();
+    flow.launch(again);
+  }
+
+  /**
+   * END MATCH: ends the string as finished, and the results follow. False with nothing
+   * shot yet (there is no match to end: the caller should `quit()` instead) or once it
+   * is over.
+   */
+  endMatch(): boolean {
+    const w = this.world;
+    if (!w || this.recorded || w.lesson.shots <= 0) return false;
+    cashOut(w);
+    return this.recorded;
+  }
+
   /** Opens the pause overlay now (page hidden: no tick will run until it is back). */
   pauseNow(): void {
     this.pauseWanted = false;
-    if (!this.game || this.result) return;
+    if (!this.game || this.recorded) return;
     flow.pause(this);
   }
 
   onPointer(e: ScenePointer): void {
     const w = this.world;
-    if (this.result || !w) return;
+    if (this.recorded || !w) return;
     // Keys are laid out in playfield coordinates; the pointer arrives in buffer ones.
     const y = e.y - hudLayout().pfTop;
     if (e.type === 'move') {
@@ -155,7 +220,8 @@ export class GameScene implements Scene {
         this.dragY += nudge[1] * SCOPE_VIEW.nudge;
         return;
       }
-      const c = cmdForKey(e.code);
+      const w = this.world;
+      const c = w && !this.recorded ? cmdForKeyIn(w, e.code) : null;
       if (c) this.cmd = c;
     };
     window.addEventListener('keydown', onKey);
@@ -175,11 +241,11 @@ export class GameScene implements Scene {
     this.dragY = 0;
     if (input.consumePause()) this.pauseWanted = true;
     game.step(dt);
-    if (this.result) {
+    if (this.recorded) {
       this.pauseWanted = false;
-      if (this.overT <= 0) return;
+      if (!this.results || this.overT <= 0) return;
       this.overT -= dt;
-      if (this.overT <= 0) flow.results({ launch: this.relaunch, result: this.result });
+      if (this.overT <= 0) flow.results(this.results);
     } else if (this.pauseWanted) {
       this.pauseNow();
     }
