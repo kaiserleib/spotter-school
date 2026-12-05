@@ -1,0 +1,428 @@
+import { describe, expect, it } from 'vitest';
+import { createSolver, windHold } from '../../ballistics';
+import type { Solver } from '../../ballistics';
+import { GRADING, REF_WIND } from '../../content/grading';
+import {
+  ANGLE_BANDS,
+  CALL_BANDS,
+  FULL_HOURS,
+  ITEMS,
+  ITEM_COUNT,
+  MAX_RANGE,
+  MIN_RANGE,
+  PART_HOURS,
+  QUESTION_OF_ITEM,
+  WIND_STRENGTHS,
+  itemByKey,
+  itemsOf,
+  millSpan,
+} from '../../content/items';
+import type { ItemDef } from '../../content/items';
+import { LOADS, METRIC_DEFAULTS, rifleFromLoad } from '../../content/loads';
+import { plateById } from '../../content/plates';
+import { CLICK } from '../../content/reticles';
+import { createRng } from '../../engine/rng';
+import { millRange, plateContains, roundToClick, subtend, toMils } from '../../optics';
+import type { Question, Rifle } from '../../sim/types';
+import {
+  BAR_ZOOM_BELOW,
+  CLOCK_LOOKS,
+  FAIR_FALLBACK,
+  RANGE_STEP,
+  ZOOM_BELOW,
+  callTolerance,
+  isFairWhole,
+  matchQuestion,
+  questionForItem,
+  wholeQuestion,
+} from './index';
+
+const DRAWS = 200;
+const FT_PER_M = 3.28084;
+
+const imperial: Rifle[] = LOADS.map(rifleFromLoad);
+const metric: Rifle[] = LOADS.map((load) => ({
+  ...rifleFromLoad(load),
+  system: 'metric',
+  mv: Math.round(load.mv / FT_PER_M),
+  ...METRIC_DEFAULTS,
+}));
+const moa: Rifle = { ...imperial[0]!, scope: { unit: 'moa', plane: 'ffp', pattern: 'moahash' } };
+
+const solvers: Solver[] = [...imperial, ...metric, moa].map(createSolver);
+const imperialSolvers = solvers.slice(0, 4);
+const metricSolvers = solvers.slice(4, 8);
+const label = (s: Solver): string => `${s.rifle.name} ${s.rifle.system} ${s.rifle.scope.unit}`;
+
+const clickMils = (s: Solver): number => toMils(CLICK[s.rifle.scope.unit], s.rifle.scope.unit);
+const isMultiple = (v: number, of: number): boolean => Math.abs(v / of - Math.round(v / of)) < 1e-9;
+
+/** The span a plate dimension's band covers for a system, like `millSpan` but in any unit. */
+function span(size: number, band: number, s: Solver): [number, number] {
+  const b = ANGLE_BANDS[band]!;
+  const sys = s.rifle.system;
+  return [
+    Math.max(MIN_RANGE, millRange(size, b[1], sys)),
+    Math.min(MAX_RANGE, millRange(size, b[0], sys)),
+  ];
+}
+
+/** Checks everything about a plate question that follows from its plate and range. */
+function expectPlate(q: Question, s: Solver): void {
+  const sys = s.rifle.system;
+  const plate = plateById(q.plate!);
+  expect(q.shape).toBe(plate.shape);
+  expect(q.sizeW).toBe(plate.w[sys]);
+  expect(q.sizeH).toBe(plate.h[sys]);
+  expect(q.plateW).toBeCloseTo(subtend(q.sizeW, q.range, sys), 12);
+  expect(q.plateH).toBeCloseTo(subtend(q.sizeH, q.range, sys), 12);
+  expect(q.rangeShown).toBe(false);
+  expect(isMultiple(q.range, RANGE_STEP)).toBe(true);
+  expect(q.range).toBeGreaterThanOrEqual(MIN_RANGE);
+  expect(q.range).toBeLessThanOrEqual(MAX_RANGE);
+  const measured = q.dim === 'w' ? q.plateW : q.plateH;
+  expect(q.zoom).toBe(measured < ZOOM_BELOW ? 2 : 1);
+}
+
+function expectBar(q: Question): void {
+  expect(q.plate).toBeNull();
+  expect(q.shape).toBe('bar');
+  expect(q.sizeW).toBe(0);
+  expect(q.sizeH).toBe(0);
+  expect(q.rangeShown).toBe(true);
+  expect(q.dim).toBe('h');
+  expect(q.zoom).toBe(Math.min(q.plateW, q.plateH) < BAR_ZOOM_BELOW ? 2 : 1);
+}
+
+function expectCalledWind(q: Question, item: ItemDef, s: Solver): void {
+  const [from, to] = WIND_STRENGTHS[s.rifle.system][item.strength]!;
+  const wind = q.wind!;
+  expect(Number.isInteger(wind.speed)).toBe(true);
+  expect(wind.speed).toBeGreaterThanOrEqual(from);
+  expect(wind.speed).toBeLessThanOrEqual(to);
+  expect(item.full ? FULL_HOURS : PART_HOURS).toContain(wind.clock);
+}
+
+function expectValid(q: Question, item: ItemDef, s: Solver): void {
+  const sys = s.rifle.system;
+  expect(q.kind).toBe(QUESTION_OF_ITEM[item.kind]);
+  expect(q.items).toEqual([item.id]);
+  switch (item.kind) {
+    case 'elev':
+      expectBar(q);
+      expect(q.steps).toEqual(['elev']);
+      expect(q.range).toBe(item.range);
+      expect(q.wind).toBeNull();
+      expect(q.plateW).toBeCloseTo(GRADING.barLong, 5);
+      expect(q.plateH).toBeCloseTo(2 * GRADING.dopeClicks * clickMils(s), 5);
+      expect(q.zoom).toBe(2);
+      break;
+    case 'wind':
+      expectBar(q);
+      expect(q.steps).toEqual(['windTyped']);
+      expect(q.range).toBe(item.range);
+      expect(q.wind!.speed).toBe(REF_WIND[sys]);
+      expect(FULL_HOURS).toContain(q.wind!.clock);
+      expect(q.plateH).toBeCloseTo(GRADING.barLong, 5);
+      expect(q.plateW).toBeCloseTo(2 * GRADING.dopeClicks * clickMils(s), 5);
+      break;
+    case 'call': {
+      expectBar(q);
+      expect(q.steps).toEqual(['windTyped']);
+      const [from, to] = CALL_BANDS[item.band]!;
+      expect(q.range).toBeGreaterThanOrEqual(from);
+      expect(q.range).toBeLessThanOrEqual(to);
+      expect(isMultiple(q.range, 25)).toBe(true);
+      expectCalledWind(q, item, s);
+      expect(q.plateH).toBeCloseTo(GRADING.barLong, 5);
+      expect(q.plateW).toBeGreaterThanOrEqual(2 * GRADING.callMils);
+      break;
+    }
+    case 'clock':
+      expectPlate(q, s);
+      expect(q.steps).toEqual(['clockValue', 'clockHold']);
+      expect(q.dim).toBe('h');
+      expect(q.wind!.clock).toBe(item.hour);
+      expect(q.wind!.speed).toBeGreaterThanOrEqual(WIND_STRENGTHS[sys][1][0]);
+      expect(q.wind!.speed).toBeLessThanOrEqual(WIND_STRENGTHS[sys][1][1]);
+      expect(q.plateH).toBeGreaterThanOrEqual(CLOCK_LOOKS[0] - 1e-9);
+      expect(q.plateH).toBeLessThan(CLOCK_LOOKS[1]);
+      break;
+    case 'read': {
+      expectPlate(q, s);
+      expect(q.steps).toEqual(['reading']);
+      expect(q.dim).toBe(item.dim);
+      expect(q.wind).toBeNull();
+      const [from, to] = ANGLE_BANDS[item.band]!;
+      const looks = item.dim === 'w' ? q.plateW : q.plateH;
+      expect(looks).toBeGreaterThanOrEqual(from - 1e-9);
+      expect(looks).toBeLessThan(to);
+      break;
+    }
+    case 'mill': {
+      expectPlate(q, s);
+      expect(q.steps).toEqual(['range']);
+      expect(q.plate).toBe(item.plate);
+      expect(q.dim).toBe('h');
+      expect(q.wind).toBeNull();
+      const [from, to] = span(q.sizeH, item.band, s);
+      expect(q.range).toBeGreaterThanOrEqual(from - 1e-9);
+      expect(q.range).toBeLessThanOrEqual(to + 1e-9);
+      expect(q.range % 100).not.toBe(0);
+      break;
+    }
+  }
+}
+
+describe('questionForItem', () => {
+  it('there are 84 items, and the loads under test are the four examples', () => {
+    expect(ITEM_COUNT).toBe(84);
+    expect(LOADS.length).toBe(4);
+  });
+
+  for (const s of solvers) {
+    it(`asks every item validly: ${label(s)}`, () => {
+      const rng = createRng(`drill ${label(s)}`);
+      for (const item of ITEMS)
+        for (let i = 0; i < DRAWS; i++) expectValid(questionForItem(item.id, s, rng), item, s);
+    });
+  }
+
+  it('an imperial milling range is inside the item list’s own span', () => {
+    const rng = createRng('spans');
+    for (const s of imperialSolvers)
+      for (const id of itemsOf('mill')) {
+        const item = ITEMS[id]!;
+        const [from, to] = millSpan(plateById(item.plate!).h.imperial, item.band)!;
+        for (let i = 0; i < DRAWS; i++) {
+          const q = questionForItem(id, s, rng);
+          expect(q.range).toBeGreaterThanOrEqual(from);
+          expect(q.range).toBeLessThanOrEqual(to);
+        }
+      }
+  });
+
+  it('draws ranges across the span, and every plate for a reading', () => {
+    const s = solvers[0]!;
+    const rng = createRng('spread');
+    const item = itemByKey('mill:ipsc:1')!;
+    const [from, to] = millSpan(30, 1)!;
+    const ranges = new Set<number>();
+    for (let i = 0; i < 2000; i++) ranges.add(questionForItem(item.id, s, rng).range);
+    expect(Math.min(...ranges)).toBeLessThan(from + 10);
+    expect(Math.max(...ranges)).toBeGreaterThan(to - 10);
+    expect(ranges.size).toBeGreaterThan((to - from) / RANGE_STEP - 6);
+
+    const plates = new Set<string>();
+    const read = itemByKey('read:h:2')!;
+    for (let i = 0; i < 500; i++) plates.add(questionForItem(read.id, s, rng).plate!);
+    expect(plates.size).toBe(6);
+  });
+
+  it('both sides and every hour get called', () => {
+    const s = solvers[0]!;
+    const rng = createRng('hours');
+    const sides = new Set<number>();
+    const hours = new Set<number>();
+    for (let i = 0; i < 400; i++) {
+      sides.add(questionForItem(itemByKey('wind:500')!.id, s, rng).wind!.clock);
+      hours.add(questionForItem(itemByKey('call:1:1:part')!.id, s, rng).wind!.clock);
+    }
+    expect([...sides].sort((a, b) => a - b)).toEqual([3, 9]);
+    expect(hours.size).toBe(PART_HOURS.length);
+  });
+
+  it('metric rifles get centimetres and metres', () => {
+    const rng = createRng('metric');
+    for (const s of metricSolvers) {
+      const mill = questionForItem(itemByKey('mill:ipsc:1')!.id, s, rng);
+      expect(mill.sizeW).toBe(45);
+      expect(mill.sizeH).toBe(75);
+      // 75 cm looks 1.3 to 2.0 mils between 375 and 577 m.
+      expect(mill.range).toBeGreaterThan(375);
+      expect(mill.range).toBeLessThanOrEqual(575);
+      expect(mill.plateH).toBeCloseTo((75 / 100 / mill.range) * 1000, 12);
+      const wind = questionForItem(itemByKey('wind:300')!.id, s, rng);
+      expect(wind.wind!.speed).toBe(4);
+      const call = questionForItem(itemByKey('call:0:2:full')!.id, s, rng);
+      expect(call.wind!.speed).toBeGreaterThanOrEqual(6);
+      expect(call.wind!.speed).toBeLessThanOrEqual(9);
+    }
+  });
+
+  it('throws for an item that does not exist', () => {
+    expect(() => questionForItem(ITEM_COUNT, solvers[0]!, createRng(1))).toThrow();
+    expect(() => questionForItem(-1, solvers[0]!, createRng(1))).toThrow();
+  });
+});
+
+describe('gauge bars', () => {
+  const hit = (q: Question, x: number, y: number): boolean =>
+    plateContains(q.shape, q.plateW, q.plateH, x, y);
+
+  for (const s of solvers) {
+    it(`one click off hits and two miss: ${label(s)}`, () => {
+      const rng = createRng('bars');
+      const unit = s.rifle.scope.unit;
+      const click = clickMils(s);
+      for (const id of itemsOf('elev')) {
+        const q = questionForItem(id, s, rng);
+        // What the shot module flies: the typed come-up against the card's, both on the click.
+        const truth = roundToClick(s.at(q.range).elev, unit);
+        for (const sign of [-1, 1]) {
+          expect(hit(q, 0, 0)).toBe(true);
+          expect(hit(q, 0, truth + sign * click - truth)).toBe(true);
+          expect(hit(q, 0, truth + sign * 2 * click - truth)).toBe(false);
+        }
+      }
+      for (const id of itemsOf('wind')) {
+        const q = questionForItem(id, s, rng);
+        const truth = roundToClick(windHold(s, q.range, q.wind!.speed, q.wind!.clock), unit);
+        for (const sign of [-1, 1]) {
+          expect(hit(q, truth + sign * click - truth, 0)).toBe(true);
+          expect(hit(q, truth + sign * 2 * click - truth, 0)).toBe(false);
+        }
+      }
+    });
+
+    it(`a call is good to the tolerance and no further: ${label(s)}`, () => {
+      const rng = createRng('calls');
+      const unit = s.rifle.scope.unit;
+      const click = clickMils(s);
+      for (const id of itemsOf('call'))
+        for (let i = 0; i < 50; i++) {
+          const q = questionForItem(id, s, rng);
+          const truth = roundToClick(windHold(s, q.range, q.wind!.speed, q.wind!.clock), unit);
+          const tol = callTolerance(truth);
+          expect(tol).toBe(Math.max(GRADING.callMils, GRADING.callFrac * Math.abs(truth)));
+          expect(q.plateW).toBeCloseTo(2 * tol, 5);
+          for (const sign of [-1, 1]) {
+            expect(hit(q, truth + sign * tol - truth, 0)).toBe(true);
+            expect(hit(q, truth + sign * (tol + click) - truth, 0)).toBe(false);
+            // One click is inside every call's window.
+            expect(hit(q, truth + sign * click - truth, 0)).toBe(true);
+          }
+        }
+    });
+  }
+});
+
+describe('wholeQuestion', () => {
+  const mills = itemsOf('mill');
+  const calls = itemsOf('call');
+  const isFallback = (q: Question): boolean =>
+    q.plate === FAIR_FALLBACK.plate && q.range === FAIR_FALLBACK.range;
+
+  for (const s of solvers) {
+    it(`is valid and fair: ${label(s)}`, () => {
+      const rng = createRng(`whole ${label(s)}`);
+      const unit = s.rifle.scope.unit;
+      let fallbacks = 0;
+      let total = 0;
+      for (const m of mills)
+        for (const c of calls)
+          for (let i = 0; i < 12; i++) {
+            const q = wholeQuestion(m, c, s, rng);
+            const mill = ITEMS[m]!;
+            total++;
+            expect(q.kind).toBe('whole');
+            expect(q.items).toEqual([m, c]);
+            expect(q.steps).toEqual(['range', 'windHold']);
+            expect(q.dim).toBe('h');
+            expectPlate(q, s);
+            expectCalledWind(q, ITEMS[c]!, s);
+            if (isFallback(q)) {
+              fallbacks++;
+            } else {
+              expect(q.plate).toBe(mill.plate);
+              const [from, to] = span(q.sizeH, mill.band, s);
+              expect(q.range).toBeGreaterThanOrEqual(from - 1e-9);
+              expect(q.range).toBeLessThanOrEqual(to + 1e-9);
+              expect(q.range % 100).not.toBe(0);
+            }
+            // A range said 4% long or short, dialed off the card, still lands on the plate.
+            const truth = roundToClick(s.at(q.range).elev, unit);
+            for (const sign of [-1, 1]) {
+              const said = q.range * (1 + sign * GRADING.fairRangeFrac);
+              const y = roundToClick(s.at(said).elev, unit) - truth;
+              expect(plateContains(q.shape, q.plateW, q.plateH, 0, y)).toBe(true);
+            }
+          }
+      // The fallback is a last resort, not the usual shot.
+      expect(fallbacks).toBeLessThan(total * 0.5);
+    });
+  }
+
+  it('the fallback is fair for every rifle under test', () => {
+    for (const s of solvers)
+      expect(isFairWhole(plateById(FAIR_FALLBACK.plate), FAIR_FALLBACK.range, s)).toBe(true);
+  });
+
+  it('falls back to the full IPSC at 300 when the item can never be fair', () => {
+    // A slow, draggy load: a small plate far out can't take a 4% range error.
+    const lob = createSolver({ ...imperial[1]!, mv: 1100, bc: 0.12, drag: 'G1' });
+    const far = itemByKey('mill:ipsc66:3')!;
+    const plate = plateById('ipsc66');
+    const [from, to] = millSpan(plate.h.imperial, far.band)!;
+    for (let r = Math.ceil(from / 5) * 5; r <= to; r += 5)
+      expect(isFairWhole(plate, r, lob)).toBe(false);
+    const q = wholeQuestion(far.id, calls[0]!, lob, createRng(3));
+    expect(q.plate).toBe('ipsc');
+    expect(q.range).toBe(300);
+    expect(q.sizeH).toBe(30);
+    expect(q.plateH).toBeCloseTo(subtend(30, 300, 'imperial'), 12);
+    expect(q.items).toEqual([far.id, calls[0]]);
+  });
+
+  it('takes only a milling item and a call item', () => {
+    const s = solvers[0]!;
+    expect(() => wholeQuestion(calls[0]!, calls[0]!, s, createRng(1))).toThrow();
+    expect(() => wholeQuestion(mills[0]!, mills[0]!, s, createRng(1))).toThrow();
+  });
+});
+
+describe('matchQuestion', () => {
+  it('pairs any milling item with any call item', () => {
+    const s = solvers[0]!;
+    const rng = createRng('match');
+    const mills = new Set<number>();
+    const calls = new Set<number>();
+    for (let i = 0; i < 3000; i++) {
+      const q = matchQuestion(s, rng);
+      expect(q.kind).toBe('whole');
+      expect(ITEMS[q.items[0]!]!.kind).toBe('mill');
+      expect(ITEMS[q.items[1]!]!.kind).toBe('call');
+      mills.add(q.items[0]!);
+      calls.add(q.items[1]!);
+    }
+    expect(mills.size).toBe(itemsOf('mill').length);
+    expect(calls.size).toBe(itemsOf('call').length);
+  });
+});
+
+describe('determinism', () => {
+  it('the same seed asks the same questions, and another seed different ones', () => {
+    const run = (seed: string): Question[] => {
+      const rng = createRng(seed);
+      const out: Question[] = [];
+      for (const s of solvers) {
+        for (const item of ITEMS) out.push(questionForItem(item.id, s, rng));
+        for (let i = 0; i < 40; i++) out.push(matchQuestion(s, rng));
+      }
+      return out;
+    };
+    const a = run('same');
+    expect(run('same')).toEqual(a);
+    expect(run('other')).not.toEqual(a);
+  });
+
+  it('a question owns its arrays', () => {
+    const s = solvers[0]!;
+    const a = questionForItem(itemByKey('clock:4')!.id, s, createRng(5));
+    a.steps.pop();
+    a.items.push(99);
+    const b = questionForItem(itemByKey('clock:4')!.id, s, createRng(5));
+    expect(b.steps).toEqual(['clockValue', 'clockHold']);
+    expect(b.items).toEqual([itemByKey('clock:4')!.id]);
+  });
+});
