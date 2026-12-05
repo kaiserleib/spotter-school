@@ -1,4 +1,10 @@
 // Persistent save format. Pure data + validation; no I/O.
+import { LESSONS, MATCH_UNIT, REVIEW_ID, STAGE, UNITS } from '../content/course';
+import { ITEM_COUNT, ITEMS } from '../content/items';
+import { DEFAULT_RIFLE, MAX_PROFILES } from '../content/loads';
+import { SRS } from '../content/srs';
+import type { Memory, Rifle } from '../sim/types';
+import { normalizeRifle } from './rifle';
 
 export const SAVE_VERSION = 1;
 
@@ -11,28 +17,76 @@ export interface Settings {
   /** Volume 0..1. */
   sfxVolume: number;
   haptics: boolean;
-  /** Virtual stick alpha 0..1. */
+  /** Scaffold leftovers: this app draws no stick, but the settings screen and the input layer still read them. */
   stickOpacity: number;
-  /** Multiplier on the stick's base radius. */
   stickRadiusScale: number;
 }
 
-// PLACEHOLDER progress and stats: the save ticket replaces these with the real game's
-// (levels, unlocks, currency). Keep the pattern: plain data, every field normalized.
 export interface Progress {
-  /** Best score of any run. */
+  /** Ids of finished strings, in course order (Cold Bore is never listed). */
+  lessons: string[];
+  /** Best hits per string id; only strings with a best above 0 are listed. */
+  best: Record<string, number>;
+  /** Units whose patch is earned (1..10), ascending: a passed Qualification, or a clean Match stage for 10. */
+  patches: number[];
+  xp: number;
+  /** Scaffold leftover, written by `recordRun` until the results flow lands (T21). */
   highScore: number;
 }
 
+export interface Streak {
+  current: number;
+  best: number;
+  /** Day number of the last finished string; 0 for a new player. */
+  lastDay: number;
+}
+
+export interface ColdBoreRecord {
+  /** Day number of the last cold-bore shot; 0 if never. */
+  lastDay: number;
+  /** Whether that shot hit. */
+  hit: boolean;
+  /** Days in a row the cold-bore shot hit, ending on `lastDay`; 0 after a miss. */
+  run: number;
+  best: number;
+}
+
+export interface MatchRecord {
+  /** Stages shot, over every Match. */
+  stages: number;
+  /** Most hits in one stage. */
+  bestStage: number;
+  /** Longest run of hits. */
+  bestStreak: number;
+}
+
 export interface SaveStats {
-  runs: number;
+  shots: number;
+  hits: number;
+  /** Strings finished (replays count). */
+  strings: number;
 }
 
 export interface SaveData {
   version: number;
   settings: Settings;
+  /** Length MAX_PROFILES; null is an empty slot. At least one is filled. */
+  profiles: (Rifle | null)[];
+  /** Index of the active profile; always a filled slot. */
+  active: number;
+  /** One entry per item (length ITEM_COUNT): the active profile's view. Copy it before changing it. */
+  memory: Memory;
+  /**
+   * Length MAX_PROFILES. For an inactive profile: its per-rifle items (elevation, wind,
+   * calls), every other entry 0. All zeros for the active profile and for empty slots.
+   */
+  shelves: Memory[];
   progress: Progress;
+  streak: Streak;
+  coldBore: ColdBoreRecord;
+  match: MatchRecord;
   stats: SaveStats;
+  onboarded: boolean;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
@@ -43,13 +97,21 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   stickRadiusScale: 1,
 });
 
+/** Strings that can be finished, in course order (the Match last). */
+export const COURSE_LESSON_IDS: readonly string[] = UNITS.flatMap((u) => u.lessons);
+/** Strings that keep a best: the course's, then Cold Bore. */
+export const BEST_LESSON_IDS: readonly string[] = [...COURSE_LESSON_IDS, REVIEW_ID];
+/** Units with a Qualification, ascending. */
+export const TEST_UNITS: readonly number[] = UNITS.filter((u) =>
+  u.lessons.some((id) => LESSONS[id]?.kind === 'test'),
+).map((u) => u.n);
+/** Every unit that has a patch, ascending. */
+export const PATCH_UNITS: readonly number[] = UNITS.map((u) => u.n);
+/** Ids of the items that belong to the rifle profile. */
+export const PER_RIFLE_ITEMS: readonly number[] = ITEMS.filter((i) => i.perRifle).map((i) => i.id);
+
 export function createDefaultSave(): SaveData {
-  return {
-    version: SAVE_VERSION,
-    settings: { ...DEFAULT_SETTINGS },
-    progress: { highScore: 0 },
-    stats: { runs: 0 },
-  };
+  return normalize({});
 }
 
 export class SaveFormatError extends Error {}
@@ -85,16 +147,137 @@ export function normalizeSettings(v: unknown): Settings {
   };
 }
 
+// Day numbers and counts far past anything real; also keeps the JSON free of 1e+308.
+const COUNT_MAX = 1e9;
+
+function counts(v: unknown, max: number): number[] {
+  const src: unknown[] = Array.isArray(v) ? v : [];
+  const out = new Array<number>(ITEM_COUNT);
+  for (let i = 0; i < ITEM_COUNT; i++) out[i] = Math.min(max, count(src[i], 0));
+  return out;
+}
+
+/** A valid, independent Memory from anything: arrays padded or cut to ITEM_COUNT. */
+export function normalizeMemory(v: unknown): Memory {
+  const m = isObj(v) ? v : {};
+  return {
+    strength: counts(m.strength, SRS.maxStrength),
+    due: counts(m.due, COUNT_MAX),
+    seen: counts(m.seen, COUNT_MAX),
+    wrong: counts(m.wrong, COUNT_MAX),
+  };
+}
+
+/** A shelf from anything: only the per-rifle items survive. */
+export function normalizeShelf(v: unknown): Memory {
+  const src = normalizeMemory(v);
+  const out = normalizeMemory(null);
+  for (const i of PER_RIFLE_ITEMS) {
+    out.strength[i] = src.strength[i] as number;
+    out.due[i] = src.due[i] as number;
+    out.seen[i] = src.seen[i] as number;
+    out.wrong[i] = src.wrong[i] as number;
+  }
+  return out;
+}
+
+export function normalizeProgress(v: unknown): Progress {
+  const p = isObj(v) ? v : {};
+  const lessonsIn: unknown[] = Array.isArray(p.lessons) ? p.lessons : [];
+  const patchesIn: unknown[] = Array.isArray(p.patches) ? p.patches : [];
+  const lessons = new Set(COURSE_LESSON_IDS.filter((id) => lessonsIn.includes(id)));
+  const patches = new Set(PATCH_UNITS.filter((n) => patchesIn.includes(n)));
+  // A finished Qualification is a passed one and the other way round, so unlocks can't disagree.
+  for (const n of TEST_UNITS) {
+    const testId = `u${n}-test`;
+    if (lessons.has(testId)) patches.add(n);
+    else if (patches.has(n)) lessons.add(testId);
+  }
+  const bestIn = isObj(p.best) ? p.best : {};
+  const best: Record<string, number> = {};
+  for (const id of BEST_LESSON_IDS) {
+    const target = LESSONS[id]?.target ?? 0;
+    // Cold Bore's length varies and the Match is endless: no cap from the table.
+    const cap = id === REVIEW_ID || target === 0 ? COUNT_MAX : target;
+    const n = Math.min(cap, count(bestIn[id], 0));
+    if (n > 0) best[id] = n;
+  }
+  return {
+    lessons: COURSE_LESSON_IDS.filter((id) => lessons.has(id)),
+    best,
+    patches: PATCH_UNITS.filter((n) => patches.has(n)),
+    xp: count(p.xp, 0),
+    highScore: count(p.highScore, 0),
+  };
+}
+
+function normalizeProfiles(v: unknown): (Rifle | null)[] {
+  const src: unknown[] = Array.isArray(v) ? v : [];
+  const out: (Rifle | null)[] = [];
+  for (let i = 0; i < MAX_PROFILES; i++) out.push(normalizeRifle(src[i], `RIFLE ${i + 1}`));
+  return out;
+}
+
 /** Coerces any object into a valid SaveData: bad fields defaulted, unknown fields dropped. */
 export function normalize(raw: unknown): SaveData {
   const r = isObj(raw) ? raw : {};
-  const progress = isObj(r.progress) ? r.progress : {};
+  const streak = isObj(r.streak) ? r.streak : {};
+  const cold = isObj(r.coldBore) ? r.coldBore : {};
+  const match = isObj(r.match) ? r.match : {};
   const stats = isObj(r.stats) ? r.stats : {};
+
+  const profiles = normalizeProfiles(r.profiles);
+  const hadProfile = profiles.some((p) => p !== null);
+  if (!hadProfile) profiles[0] = { ...DEFAULT_RIFLE, scope: { ...DEFAULT_RIFLE.scope } };
+  const wanted = count(r.active, 0);
+  const active = profiles[wanted] ? wanted : profiles.findIndex((p) => p !== null);
+
+  const shelvesIn: unknown[] = Array.isArray(r.shelves) ? r.shelves : [];
+  const shelves = profiles.map((p, i) => normalizeShelf(p && i !== active ? shelvesIn[i] : null));
+
+  const progress = normalizeProgress(r.progress);
+  // The clean stage and unit 10's patch are one fact kept in two places.
+  let bestStage = Math.min(STAGE.shots, count(match.bestStage, 0));
+  if (progress.patches.includes(MATCH_UNIT)) bestStage = STAGE.shots;
+  else if (bestStage >= STAGE.shots) progress.patches.push(MATCH_UNIT);
+
+  const current = count(streak.current, 0);
+  const coldDay = count(cold.lastDay, 0);
+  const coldHit = coldDay > 0 && cold.hit === true;
+  const coldRun = coldHit ? Math.max(1, count(cold.run, 0)) : 0;
+  const shots = count(stats.shots, 0);
+
   return {
     version: SAVE_VERSION,
     settings: normalizeSettings(r.settings),
-    progress: { highScore: count(progress.highScore, 0) },
-    stats: { runs: count(stats.runs, 0) },
+    profiles,
+    active,
+    memory: normalizeMemory(r.memory),
+    shelves,
+    progress,
+    streak: {
+      current,
+      best: Math.max(current, count(streak.best, 0)),
+      lastDay: count(streak.lastDay, 0),
+    },
+    coldBore: {
+      lastDay: coldDay,
+      hit: coldHit,
+      run: coldRun,
+      best: Math.max(coldRun, count(cold.best, 0)),
+    },
+    match: {
+      stages: count(match.stages, 0),
+      bestStage,
+      bestStreak: count(match.bestStreak, 0),
+    },
+    stats: {
+      shots,
+      hits: Math.min(shots, count(stats.hits, 0)),
+      strings: count(stats.strings, 0),
+    },
+    // Onboarding is where the rifle is entered: without one it has not happened.
+    onboarded: hadProfile && r.onboarded === true,
   };
 }
 
