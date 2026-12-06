@@ -193,11 +193,15 @@ On `window` in dev builds (`src/main.ts`). **This is a contract**: `e2e/helpers.
 |---|---|
 | `__scene.name()` | Class name of the top scene: `'BootScene'`, `'OnboardingScene'`, `'TitleScene'`, `'CourseScene'`, `'RifleScene'`, `'CardScene'`, `'StatsScene'`, `'GameScene'`, `'PauseOverlay'`, `'SettingsOverlay'`, `'ResultsOverlay'` |
 | `__scene.depth()` | Scenes on the stack |
+| `__scene.top()` | The top scene object, for a test to read what a screen shows and no other hook says (the rifle screen's `readout` and `draft`, the dope card's `rows` and `step`, onboarding's `draft`). A scene's fields are **not** a contract: read as little as will do |
 | `__scene.items()` | The top menu's items: `{ id, x, y, w, h, cssX, cssY }[]` (buffer px, plus the CSS-px centre to click); `[]` outside menus. On the course a string scrolled out of the list sits at -1000: focus it with the arrow keys first |
 | `__scene.flow` | The scene router: `flow.launch({ lessonId, seed, startT })`, `flow.title()`, `flow.course()`, `flow.rifle()`, `flow.card()`, `flow.stats()`, `flow.onboarding()`, `flow.settings()` |
 | `__game.world` | The running `World`, also under a pause or results overlay; `null` in menus |
 | `__game.pause()` | `{ cssX, cssY }`: centre of the HUD pause button |
-| `__game.keys()` | The pad's keys as they stand: `{ cmd, live, cssX, cssY }[]` (the command each gives, whether it is live, where to tap) |
+| `__game.keys()` | The pad's keys as they stand: `{ cmd, live, cssX, cssY, cssW, cssH }[]` (the command each gives, whether it is live, where to tap, and its size on the page) |
+| `__game.rifle()` | The active rifle profile as saved (a `Rifle`); works in menus too |
+| `__game.mirage()` | `{ showing, text }`: what Mirage's bubble holds (`'none'`, `'prompt'`, `'line'`, `'correction'`) and its words; `null` in menus |
+| `__game.layout()` | The string screen in CSS px: `hole { cssX, cssY, cssR }` (the circle punched in the pixel buffer, as the buffer is scaled to the page), `bezelR`, `hi` (the same circle as the hi-res layer is told to draw it; the two must agree), and `parts`: `{ id, left, top, width, height }[]` for `key-<cmd>`, `entry`, `bubble`, `card`, `pause`, `hud`, and `prompt` while the question is in the strip at the top |
 | `__game.scope()` | `{ cssX, cssY, cssPerMil }`: the scope's centre and scale on the page, for dragging a hold |
 | `__game.drive(fn \| null)` | Calls `fn(world)` after input is written each tick, so a bot can play in the browser (`tools/autopilot.mjs`); `null` stops it |
 | `__perf()` | With `?perf` or `?debug`: the last one-second window (`fps`, `tps`, `sim`, `render`, `frame` ms and maxima), `entities`, `particles`, and `run` (totals since `__perf.reset()`) |
@@ -211,7 +215,7 @@ On `window` in dev builds (`src/main.ts`). **This is a contract**: `e2e/helpers.
 - `tests/sim/harness.ts`: `runSim(seed, bot, seconds, opts?)` plays a run and returns the event log, a determinism hash, the outcome and stats; `createSimWorld(seed)` builds the world as GameScene does. `SimOptions.spec` overrides the string (Cold Bore) and `SimRun.world` is the world at the end.
 - `tests/sim/course.ts`: `simulateCourse(skill, opts)` plays a learner through the course by the day against an in-memory save (`chooseLesson`, `playLesson`). `tests/sim/balance.test.ts` asserts the balance targets and writes the table to the file named by `BALANCE_TABLE`. `tests/sim/playthrough.test.ts` is `dopeBot` over every string × four loads × mil / MOA × FFP / SFP × imperial / metric, plus determinism.
 - `tests/ids.test.ts` audits event, sfx, song and sprite ids across the source.
-- `e2e/smoke.spec.ts`: a mid save from title to course; a fresh save through onboarding into the first string, answered by touch, paused and resumed; a string to results and RETRY; with no console errors. `e2e/helpers.ts` has `tapKey`, `tapEntry`, `waitForAsk` and `probe`.
+- `e2e/` (`npm run e2e`): the real app by touch in headless Chromium, as an iPhone 13 and a Pixel 7, against the dev server (the dev hooks only exist there). `smoke` is the spine; `onboarding` every load and the scope; `string` a string of each kind answered from `world.shot.truth` (typed, an option, the reticle dragged to a hold), a miss and its correction, a cease-fire, a peek; `menus` every screen, course locking, pause, the Match's END MATCH, the rifle pad, the dope card's STEP and PRINT; `layout` five viewports; `perf` 20 s of the Match on autopilot, in its own project after the others, with loose bounds. `e2e/helpers.ts` has `probe` / `world` / `shot`, `tapKey`, `typeEntry`, `tapEntry`, `dragScope`, `aimAt`, `answerQuestion`, `waitForAsk`, `sceneField`, `stringLayout`. A save with history mixes review items into a string: use `save=fresh` when every question must be the unit's own kind.
 
 ## Tools
 
