@@ -31,6 +31,8 @@ import {
   RANGE_STEP,
   ZOOM_BELOW,
   callTolerance,
+  fairMillItems,
+  fairShare,
   isFairWhole,
   matchQuestion,
   questionForItem,
@@ -424,5 +426,52 @@ describe('determinism', () => {
     const b = questionForItem(itemByKey('clock:4')!.id, s, createRng(5));
     expect(b.steps).toEqual(['clockValue', 'clockHold']);
     expect(b.items).toEqual([itemByKey('clock:4')!.id]);
+  });
+});
+
+describe('fair pools for whole shots', () => {
+  const MILLS = itemsOf('mill');
+
+  it('keeps most milling items for every example load, and only ones that are mostly fair', () => {
+    for (const load of LOADS) {
+      const solver = createSolver(rifleFromLoad(load));
+      const kept = fairMillItems(solver);
+      expect(kept.length, load.name).toBeGreaterThanOrEqual(MILLS.length - 4);
+      for (const id of MILLS) {
+        const share = fairShare(id, solver);
+        expect(share).toBeGreaterThanOrEqual(0);
+        expect(share).toBeLessThanOrEqual(1);
+        expect(kept.includes(id), `${load.name} item ${id}`).toBe(share >= GRADING.fairShareMin);
+      }
+    }
+  });
+
+  it('a Match drawn from the fair pool almost never falls back to the easy plate', () => {
+    for (const load of LOADS) {
+      const solver = createSolver(rifleFromLoad(load));
+      const kept = fairMillItems(solver);
+      const rng = createRng(`fair:${load.id}`);
+      let fell = 0;
+      for (let i = 0; i < 2000; i++) {
+        const q = matchQuestion(solver, rng, kept);
+        if (q.plate === FAIR_FALLBACK.plate && q.range === FAIR_FALLBACK.range) fell++;
+      }
+      expect(fell / 2000, load.name).toBeLessThan(0.01);
+    }
+  });
+
+  it('no whole shot asks for a hold wider than the view', () => {
+    for (const load of LOADS) {
+      const solver = createSolver(rifleFromLoad(load));
+      const rng = createRng(`hold:${load.id}`);
+      for (let i = 0; i < 2000; i++) {
+        const q = matchQuestion(solver, rng);
+        const wind = q.wind ?? { speed: 0, clock: 12 };
+        const hold = Math.abs(windHold(solver, q.range, wind.speed, wind.clock));
+        expect(hold, `${load.name} ${q.range} ${wind.speed}@${wind.clock}`).toBeLessThanOrEqual(
+          GRADING.holdMax + 0.05,
+        );
+      }
+    }
   });
 });
