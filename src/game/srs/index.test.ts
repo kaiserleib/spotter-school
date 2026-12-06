@@ -59,17 +59,30 @@ describe('applyGrade: right with credit', () => {
     expect(SRS.intervalDays).toEqual([0, 0, 1, 3, 7, 21]);
     const m = createMemory();
     const dues: number[] = [];
+    let day = TODAY;
     for (let s = 0; s < SRS.maxStrength; s++) {
-      applyGrade(m, ITEM, true, true, TODAY);
-      dues.push(m.due[ITEM]! - TODAY);
+      applyGrade(m, ITEM, true, true, day);
+      dues.push(m.due[ITEM]! - day);
+      // Answered next on the day it comes due.
+      day = m.due[ITEM]!;
     }
     expect(dues).toEqual([0, 1, 3, 7, 21]);
+    expect(m.strength[ITEM]).toBe(SRS.maxStrength);
   });
 
-  it('goes up whether or not the item was due', () => {
+  it('goes up only when the item was due: right again too soon proves nothing', () => {
     const m = memoryWith(2, TODAY + 1);
-    expect(applyGrade(m, ITEM, true, true, TODAY)).toEqual({ from: 2, to: 3 });
-    expect(m.due[ITEM]).toBe(TODAY + SRS.intervalDays[3]!);
+    expect(applyGrade(m, ITEM, true, true, TODAY)).toEqual({ from: 2, to: 2 });
+    expect(m.due[ITEM]).toBe(TODAY + 1);
+    expect(applyGrade(m, ITEM, true, true, TODAY + 1)).toEqual({ from: 2, to: 3 });
+    expect(m.due[ITEM]).toBe(TODAY + 1 + SRS.intervalDays[3]!);
+  });
+
+  it('a new item climbs to 2 in one day, and no further', () => {
+    const m = createMemory();
+    for (let i = 0; i < 5; i++) applyGrade(m, ITEM, true, true, TODAY);
+    expect(m.strength[ITEM]).toBe(2);
+    expect(m.due[ITEM]).toBe(TODAY + SRS.intervalDays[2]!);
   });
 
   it('mastered stays mastered and the long interval starts again', () => {

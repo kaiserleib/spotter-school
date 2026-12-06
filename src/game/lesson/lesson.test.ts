@@ -501,7 +501,8 @@ describe('the director: the Qualification', () => {
         cleanStages: 0,
       },
     });
-    expect(run.w.lesson.promoted).toBeGreaterThanOrEqual(15);
+    // Six items, each up to 2 on its first day.
+    expect(run.w.lesson.promoted).toBe(12);
   });
 
   it('passing with misses: no flawless bonus', () => {

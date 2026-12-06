@@ -1,0 +1,198 @@
+import { describe, expect, it } from 'vitest';
+import {
+  LESSON_IDS,
+  LESSON_TARGETS,
+  LESSONS,
+  MATCH_ID,
+  REVIEW_ID,
+  STAGE,
+} from '../../src/content/course';
+import { LOADS, rifleFromLoad } from '../../src/content/loads';
+import { FAIR_FALLBACK } from '../../src/game/drill';
+import { cashOut } from '../../src/game/lesson';
+import { coldBoreSpec } from '../../src/game/srs';
+import { convertRifle } from '../../src/meta';
+import type { AngleUnit, FocalPlane, LessonSpec, Rifle, UnitSystem } from '../../src/sim/types';
+import { debugSave } from '../../src/ui/debugSaves';
+import { dopeBot, idleBot, learnerBot, SKILLS, wrongBot } from './bots';
+import { MATCH_STAGES } from './course';
+import { runSim, type SimOptions, type SimRun } from './harness';
+
+const UNITS: readonly AngleUnit[] = ['mil', 'moa'];
+const PLANES: readonly FocalPlane[] = ['ffp', 'sfp'];
+const SYSTEMS: readonly UnitSystem[] = ['imperial', 'metric'];
+
+/** One of the example loads, set up one of the eight ways a profile can be. */
+function rifleOf(load: number, unit: AngleUnit, plane: FocalPlane, system: UnitSystem): Rifle {
+  const r = rifleFromLoad(LOADS[load]!);
+  r.scope = { unit, plane, pattern: unit === 'mil' ? 'miltree' : 'moatree' };
+  return convertRifle(r, system);
+}
+
+/** One string played to its end by a bot; the Match is ended after three stages. */
+function play(seed: string, lessonId: string, opts: SimOptions = {}, bot = dopeBot()): SimRun {
+  return runSim(seed, bot, 3000, {
+    lessonId,
+    ...opts,
+    onTick:
+      lessonId === MATCH_ID
+        ? (w) => {
+            if (w.lesson.shots >= MATCH_STAGES * STAGE.shots && w.shot.phase === 'idle') cashOut(w);
+          }
+        : undefined,
+  });
+}
+
+function asked(run: SimRun): number {
+  return run.events.filter((e) => e.type === 'questionAsked').length;
+}
+
+function expectClean(run: SimRun, spec: LessonSpec, label: string): void {
+  expect(run.result.outcome, label).toBe('victory');
+  expect(run.stats.hits, `${label} hits`).toBe(run.stats.shots);
+  expect(run.stats.livesLost, `${label} misses`).toBe(0);
+  if (spec.kind === 'match') expect(run.stats.shots, label).toBe(MATCH_STAGES * STAGE.shots);
+  else if (spec.kind === 'review') {
+    expect(run.stats.shots, label).toBe(Math.min(spec.items.length, LESSON_TARGETS.reviewMax));
+  } else expect(run.stats.shots, label).toBe(spec.target);
+  expect(asked(run), `${label} asked`).toBe(run.stats.shots);
+  // Every item graded right is in memory.
+  const graded = run.events.filter((e) => e.type === 'itemGraded');
+  expect(graded.length, label).toBeGreaterThanOrEqual(run.stats.shots);
+  for (const e of graded) {
+    const g = JSON.parse(e.data) as { item: number; right: boolean };
+    expect(g.right, `${label} item ${g.item}`).toBe(true);
+    expect(run.memory.strength[g.item], `${label} item ${g.item}`).toBeGreaterThanOrEqual(1);
+  }
+}
+
+describe('every string, played by someone who knows their dope', () => {
+  // The whole matrix: four loads × mil and MOA × first and second focal plane × yards and
+  // metres, every string of the course in each. The sim plays a string in about a millisecond.
+  for (let load = 0; load < LOADS.length; load++) {
+    for (const unit of UNITS) {
+      for (const plane of PLANES) {
+        for (const system of SYSTEMS) {
+          const name = `${LOADS[load]!.name}, ${unit}, ${plane}, ${system}`;
+          it(`${name}: every string ends at its target with no misses`, () => {
+            const rifle = rifleOf(load, unit, plane, system);
+            for (const id of LESSON_IDS) {
+              const run = play(`through:${id}`, id, { rifle });
+              expectClean(run, LESSONS[id] as LessonSpec, `${name} ${id}`);
+            }
+          });
+        }
+      }
+    }
+  }
+
+  it('Cold Bore as the course launches it: the plan and memory of a player part-way in', () => {
+    const save = debugSave('mid', 500);
+    const spec = coldBoreSpec(save.memory, save.progress.patches, 500);
+    expect(spec.items.length).toBeGreaterThanOrEqual(LESSON_TARGETS.reviewMin);
+    const run = play('through', REVIEW_ID, { spec, memory: save.memory, today: 500 });
+    expectClean(run, spec, 'coldbore');
+    // It never teaches: every item asked is one the player has met, in a passed unit.
+    const items = run.events
+      .filter((e) => e.type === 'questionAsked')
+      .map((e) => (JSON.parse(e.data) as { items: number[] }).items[0] as number);
+    expect([...items].sort()).toEqual([...spec.items].sort());
+    for (const item of items) expect(save.memory.seen[item]).toBeGreaterThan(0);
+    expect(run.world.lesson.coldBore).toBe(true);
+    expect(run.world.lesson.cleared).toBe(spec.items.length);
+  });
+
+  it('no whole shot of the course falls back to the easy plate for the example loads', () => {
+    for (let load = 0; load < LOADS.length; load++) {
+      const rifle = rifleOf(load, 'mil', 'ffp', 'imperial');
+      let fell = 0;
+      const run = runSim('fair', dopeBot(), 3000, {
+        lessonId: 'u9-test',
+        rifle,
+        onTick: (w) => {
+          const q = w.shot.q;
+          if (w.shot.phase === 'ask' && w.shot.phaseT === 0 && q) {
+            if (q.plate === FAIR_FALLBACK.plate && q.range === FAIR_FALLBACK.range) fell++;
+          }
+        },
+      });
+      expect(run.result.outcome).toBe('victory');
+      expect(fell, LOADS[load]!.name).toBe(0);
+    }
+  });
+});
+
+describe('determinism', () => {
+  it('a whole string hashes the same for the same seed, and differently for another', () => {
+    for (const id of ['u3-peek', 'u6-test', 'u9-test', MATCH_ID]) {
+      const a = play('det', id);
+      const b = play('det', id);
+      expect(a.result.outcome).toBe('victory');
+      expect(b.hash, id).toBe(a.hash);
+      expect(b.result.ticks).toBe(a.result.ticks);
+      expect(play('det2', id).hash, id).not.toBe(a.hash);
+    }
+  });
+
+  it('a learner is as repeatable as the dope bot', () => {
+    const go = (seed: string): SimRun => play(seed, 'u4-peek', {}, learnerBot(SKILLS.typical));
+    const a = go('learn');
+    expect(go('learn').hash).toBe(a.hash);
+    expect(go('learn2').hash).not.toBe(a.hash);
+  });
+
+  it('how long a bot thinks does not change the questions', () => {
+    const kinds = (run: SimRun): string[] =>
+      run.events.filter((e) => e.type === 'questionAsked').map((e) => e.data);
+    const fast = play('pace', 'u5-open', {}, dopeBot(1));
+    const slow = play('pace', 'u5-open', {}, dopeBot(SKILLS.novice));
+    expect(kinds(slow)).toEqual(kinds(fast));
+    expect(slow.result.endT).toBeGreaterThan(fast.result.endT + 10);
+  });
+});
+
+describe('players who do not know their dope', () => {
+  it('an idle player never finishes a string of any kind', () => {
+    for (const id of ['u1-open', 'u4-peek', 'u8-test', 'u9-open', REVIEW_ID]) {
+      const run = runSim('idle', idleBot(), 60, { lessonId: id });
+      expect(run.result.outcome, id).toBe('timeout');
+      expect(run.stats.shots, id).toBe(0);
+    }
+  });
+
+  it('an idle player in the Match is timed out of every stage', () => {
+    const run = runSim('idle', idleBot(), 2 * STAGE.par + 60, { lessonId: MATCH_ID });
+    expect(run.result.outcome).toBe('timeout');
+    expect(run.stats.hits).toBe(0);
+    expect(run.stats.shots).toBe(2 * STAGE.shots);
+    expect(run.events.filter((e) => e.type === 'stageOver')).toHaveLength(2);
+  });
+
+  it('the wrong bot is ceased-fire out of every Qualification and finishes every other string', () => {
+    for (const id of LESSON_IDS) {
+      if (id === MATCH_ID) continue;
+      const run = play('wrong', id, {}, wrongBot());
+      const kind = LESSONS[id]?.kind;
+      expect(run.result.outcome, id).toBe(kind === 'test' ? 'death' : 'victory');
+      expect(run.stats.livesLost, id).toBe(kind === 'test' ? 3 : 0);
+      expect(run.stats.hits, id).toBe(0);
+      if (kind === 'review') expect(run.stats.shots, id).toBe(LESSON_TARGETS.reviewMax);
+    }
+  });
+
+  it('a learner learns: a unit goes better the second time round', () => {
+    const bot = learnerBot(SKILLS.typical, { hurry: true });
+    const first = play('again1', 'u1-peek', {}, bot);
+    for (let i = 0; i < 3; i++) play(`again-mid${i}`, 'u1-peek', {}, bot);
+    const later = play('again2', 'u1-peek', {}, bot);
+    expect(later.stats.hits).toBeGreaterThanOrEqual(first.stats.hits);
+    const u1 = LESSONS['u1-open']!.items;
+    for (const item of u1) expect(bot.knows(item)).toBeGreaterThan(0.6);
+    // And forgets by the day.
+    const state = bot.exportState();
+    const away = learnerBot(SKILLS.typical, { hurry: true });
+    away.importState(state);
+    runSim('away', away, 1, { lessonId: 'u3-open', today: 60 });
+    for (const item of u1) expect(away.knows(item)).toBeLessThan(bot.knows(item));
+  });
+});

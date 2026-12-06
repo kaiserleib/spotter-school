@@ -31,10 +31,13 @@ export function applyGrade(
     m.wrong[item] = (m.wrong[item] ?? 0) + 1;
     to = SEEN;
     m.due[item] = today;
-  } else if (credit) {
+  } else if (credit && (from <= SEEN || (m.due[item] ?? 0) <= today)) {
     // At the top the strength holds and the long interval starts again.
     to = Math.min(SRS.maxStrength, from + 1);
     m.due[item] = today + (SRS.intervalDays[to] as number);
+  } else if (credit) {
+    // Right again before it was due proves nothing about memory: it stays where it is.
+    to = from;
   } else {
     to = Math.max(from, SEEN);
     m.due[item] = today;

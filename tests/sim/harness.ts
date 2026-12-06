@@ -1,9 +1,9 @@
 // Headless runs: the sim modules only, a bot on the controls, no DOM. Used by the
-// smoke test here and by balance and playthrough tests the integration ticket adds.
+// smoke, playthrough and balance tests here.
 import type { GameEvents } from '../../src/engine/events';
 import { createHeadlessGame, type Game } from '../../src/game/game';
 import { startRun } from '../../src/game/lesson';
-import type { Memory, Rifle } from '../../src/sim/types';
+import type { LessonSpec, Memory, Rifle } from '../../src/sim/types';
 import type { World, WorldOptions } from '../../src/sim/world';
 import type { Bot } from './bots';
 
@@ -78,6 +78,8 @@ export interface SimRun {
   hash: string;
   /** The player's memory at the end of the lesson. */
   memory: Memory;
+  /** The world as the run left it (for `summarize`, and probes). */
+  world: World;
   result: SimResult;
   stats: RunStats;
 }
@@ -87,6 +89,8 @@ export interface SimOptions {
   startT?: number;
   /** Lesson id; default the first lesson. */
   lessonId?: string;
+  /** Overrides the table's spec (Cold Bore's plan, as GameScene passes it). */
+  spec?: LessonSpec;
   /** The player's memory going in; default a new player's. */
   memory?: Memory;
   today?: number;
@@ -109,7 +113,14 @@ export function createSimWorld(seed: string, opts: SimOptions = {}): World {
 }
 
 function worldOptions(seed: string, o: SimOptions): WorldOptions {
-  return { seed, lessonId: o.lessonId, memory: o.memory, today: o.today, rifle: o.rifle };
+  return {
+    seed,
+    lessonId: o.lessonId,
+    spec: o.spec,
+    memory: o.memory,
+    today: o.today,
+    rifle: o.rifle,
+  };
 }
 
 const FNV_OFFSET = 0x811c9dc5;
@@ -174,6 +185,7 @@ export function runSim(seed: string, bot: Bot, seconds: number, opts: SimOptions
     events,
     hash: hash.toString(16).padStart(8, '0'),
     memory: w.memory,
+    world: w,
     result: {
       outcome: over === null ? 'timeout' : over ? 'victory' : 'death',
       endT: w.run.time,
