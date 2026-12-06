@@ -17,7 +17,9 @@ export const WORLD_H = 400;
 
 /**
  * One press. `d0`..`d9`, `dot`, `back` edit the entry. `left` / `right` pick the wind
- * hold's side. `enter` submits the step (SEND, on a hold step). `card` opens or shuts
+ * hold's side. `enter` submits the step (SEND, on a hold step). On a step answered on a
+ * turret (`shot.dial`) `left` / `right` turn it one click down / up and `back` returns it
+ * to zero. `card` opens or shuts
  * the dope card. `zoom` flips the power. `next` skips a wait. `opt0`..`opt3` answer a
  * choice step by option index.
  */
@@ -62,6 +64,12 @@ export interface Intent {
    */
   dragX: number;
   dragY: number;
+  /**
+   * How many clicks the turret was turned this tick, signed (+ = up on the elevation
+   * turret, right on the windage turret). Only a step answered on a turret reads it
+   * (`shot.dial`). Cleared with `cmd`.
+   */
+  clicks: number;
 }
 
 // --- The rifle (docs/design.md → "The rifle and the scope") ---
@@ -232,10 +240,17 @@ export interface Shot {
   truth: Truth;
   /** Index into `q.steps` of the step being answered. */
   step: number;
-  /** What is typed so far for this step, e.g. "58", "0.8". At most 5 characters. */
+  /**
+   * What is typed so far for this step, e.g. "58", "0.8". At most 5 characters typed. On a
+   * turret step it is what the turret reads, to the click: "5.3", "13.25" (up to "100.00").
+   */
   entry: string;
-  /** Wind side picked for a typed hold: -1 left, 1 right. */
+  /** Wind side picked for a typed hold: -1 left, 1 right. On a turret it follows the dial. */
   side: -1 | 1;
+  /** This step is answered on a turret, not typed (`world.turrets` when it was asked). */
+  dial: boolean;
+  /** Where the turret stands, clicks from zero, signed (windage: + = right). 0 off a turret. */
+  clicks: number;
   /** Where the reticle's centre points, relative to the plate's centre, mils. */
   aimX: number;
   aimY: number;

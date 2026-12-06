@@ -44,6 +44,7 @@ export function createGame(opts: GameOptions = {}): Game {
       world.input.cmd = null;
       world.input.dragX = 0;
       world.input.dragY = 0;
+      world.input.clicks = 0;
     },
     render(r, alpha) {
       for (let i = 0; i < layers.length; i++) (layers[i] as DrawLayer).draw(world, r, alpha);

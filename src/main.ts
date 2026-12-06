@@ -8,7 +8,8 @@ import { SceneManager } from './engine/scene';
 import { SCOPE_VIEW } from './content/grading';
 import { hudLayout, setHudViewport } from './game/hud';
 import { BUBBLE_RECT, mirageView, PROMPT_STRIP, promptOnTop } from './game/mirage';
-import { padMode } from './game/pad';
+import { padMode, turretLive } from './game/pad';
+import { TURRET } from './content/turret';
 import { CanvasRenderer } from './gfx/canvasRenderer';
 import { CARD_STRIP } from './gfx/dopecard';
 import { setHitstopSink } from './gfx/fx';
@@ -117,6 +118,28 @@ if (import.meta.env.DEV) {
         cssH: k.h * perCss,
       }));
     },
+    /**
+     * The turret standing in the pad's place, or null: which one, whether it can be turned
+     * now, where it stands, its drum on the page, and how many CSS px of swipe make a click.
+     * A swipe to the left turns it up (windage: to the right).
+     */
+    turret: () => {
+      const w = currentWorld();
+      const t = w ? padMode(w).turret : null;
+      if (!w || !t) return null;
+      const l = display.layout;
+      const perCss = l.scale / l.dpr;
+      return {
+        kind: t.kind,
+        live: turretLive(w),
+        clicks: w.shot.clicks,
+        cssX: css(t.drum.x + t.drum.w / 2, l.destX),
+        cssY: css(hudLayout().pfTop + t.drum.y + t.drum.h / 2, l.destY),
+        cssW: t.drum.w * perCss,
+        cssH: t.drum.h * perCss,
+        cssPerClick: TURRET.pxPerClick * perCss,
+      };
+    },
     /** The rifle profile in use, as saved. */
     rifle: () => activeRifle(),
     /** What Mirage's bubble holds: the question, a remark or a correction, and its words. */
@@ -164,6 +187,9 @@ if (import.meta.env.DEV) {
           : null,
         parts: [
           ...(w ? padMode(w).keys : []).map((k) => rect(`key-${k.cmd}`, k.x, top + k.y, k.w, k.h)),
+          ...(w && padMode(w).turret
+            ? [padMode(w).turret!.drum].map((d) => rect('turret', d.x, top + d.y, d.w, d.h))
+            : []),
           rect('entry', 0, top + ENTRY_LINE_Y, l.logicalW, ENTRY_LINE_H),
           rect('bubble', BUBBLE_RECT.x, top + BUBBLE_RECT.y, BUBBLE_RECT.w, BUBBLE_RECT.h),
           rect('card', CARD_STRIP.x, top + CARD_STRIP.y, CARD_STRIP.w, CARD_STRIP.h),

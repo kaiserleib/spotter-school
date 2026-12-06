@@ -7,7 +7,17 @@ import type { AngleUnit, Cmd, LessonKind, Rifle, UnitSystem } from '../../sim/ty
 import { createWorld, type World } from '../../sim/world';
 import { PAD_SIDE_CMD, type PadKey } from '../../ui/pad';
 import { stageShot, type Fixture } from './fixtures';
-import { cmdAt, cmdForKey, cmdForKeyIn, padEntry, padMode, padModule, padPressed } from './index';
+import {
+  cmdAt,
+  cmdForKey,
+  cmdForKeyIn,
+  padEntry,
+  padMode,
+  padModule,
+  padPressed,
+  turretAt,
+  turretLive,
+} from './index';
 
 const rifle = (unit: AngleUnit, system: UnitSystem): Rifle => ({
   ...DEFAULT_RIFLE,
@@ -530,5 +540,129 @@ describe('the pressed look', () => {
     w.input.cmd = null;
     w.events.emit('cardToggled', { open: true, peek: true });
     expect(padPressed(w)).toBe('card');
+  });
+});
+
+describe('a turret in the pad\u2019s place', () => {
+  const dial = (f: Fixture, kind: LessonKind = 'test'): World => staged({ dial: true, ...f }, kind);
+
+  it('stands in for the pad on an elevation step and a typed wind, and nowhere else', () => {
+    expect(padMode(dial({ kind: 'dope' })).turret?.kind).toBe('elev');
+    expect(padMode(dial({ kind: 'windDope' })).turret?.kind).toBe('wind');
+    expect(padMode(dial({ kind: 'call' })).turret?.kind).toBe('wind');
+    // The shot module never dials these; a stale flag must not put a drum under them.
+    expect(padMode(dial({ kind: 'mill' })).turret).toBeNull();
+    expect(padMode(dial({ kind: 'read' })).turret).toBeNull();
+    expect(padMode(dial({ kind: 'clock' })).turret).toBeNull();
+    expect(padMode(dial({ kind: 'whole', step: 1 })).turret).toBeNull();
+    expect(padMode(staged({ kind: 'dope' })).turret).toBeNull();
+  });
+
+  it('has ZERO, CARD, ZOOM, the nudges and ENTER, all live but CARD', () => {
+    const w = dial({ kind: 'dope' });
+    expect(cmds(w)).toEqual(['back', 'card', 'zoom', 'left', 'right', 'enter']);
+    expect(disabled(w)).toEqual(['card']);
+    expect(padMode(w).enterLabel).toBe('ENTER');
+    expect(padMode(w).sideLive).toBe(false);
+    expect(disabled(dial({ kind: 'windDope' }, 'peek'))).toEqual([]);
+  });
+
+  it('a tap on a nudge is that nudge whatever the side, and a tap on the drum is no key', () => {
+    const w = dial({ kind: 'windDope', side: -1, clicks: -4, entry: '0.4' });
+    expect(tap(w, 'left')).toBe('left');
+    expect(tap(w, 'right')).toBe('right');
+    expect(tap(w, 'back')).toBe('back');
+    expect(tap(w, 'enter')).toBe('enter');
+    expect(tap(w, 'card')).toBeNull();
+    const d = padMode(w).turret!.drum;
+    expect(cmdAt(w, d.x + d.w / 2, d.y + d.h / 2)).toBeNull();
+    expect(turretAt(w, d.x + d.w / 2, d.y + d.h / 2)).toBe(true);
+    expect(turretAt(w, 210, d.y + 5)).toBe(false);
+    expect(turretLive(w)).toBe(true);
+  });
+
+  it('on the pad there is no drum to swipe', () => {
+    const w = staged({ kind: 'dope' });
+    expect(turretLive(w)).toBe(false);
+    expect(turretAt(w, 90, 320)).toBe(false);
+  });
+
+  it('keys: L and R are the nudges, Backspace is ZERO, digits are nothing', () => {
+    const w = dial({ kind: 'dope' });
+    expect(cmdForKeyIn(w, 'KeyL')).toBe('left');
+    expect(cmdForKeyIn(w, 'KeyR')).toBe('right');
+    expect(cmdForKeyIn(w, 'Backspace')).toBe('back');
+    expect(cmdForKeyIn(w, 'Enter')).toBe('enter');
+    expect(cmdForKeyIn(w, 'KeyZ')).toBe('zoom');
+    expect(cmdForKeyIn(w, 'Digit5')).toBeNull();
+    expect(cmdForKeyIn(w, 'Period')).toBeNull();
+  });
+
+  it('stays on show, dimmed and dead, through the flight and the feedback', () => {
+    const w = dial({
+      kind: 'dope',
+      phase: 'flight',
+      clicks: 47,
+      entry: '4.7',
+      said: { elev: 4.7 },
+    });
+    const m = padMode(w);
+    expect(m.turret?.kind).toBe('elev');
+    expect(m.live.size).toBe(0);
+    expect(turretLive(w)).toBe(false);
+    const d = m.turret!.drum;
+    expect(turretAt(w, d.x + 20, d.y + 20)).toBe(false);
+    const wrong = dial({ kind: 'dope', phase: 'feedback', cause: 'elev', phaseT: PAST });
+    expect([...padMode(wrong).live]).toEqual(['enter']);
+    expect(padMode(wrong).enterLabel).toBe('NEXT');
+    expect(tap(wrong, 'enter')).toBe('next');
+  });
+
+  it('the entry line shows what is dialed, live, with no caret', () => {
+    const w = dial({ kind: 'dope', clicks: 47, entry: '4.7' });
+    expect(padEntry(w)).toMatchObject({
+      label: 'ELEVATION',
+      value: '4.7',
+      prefix: '',
+      suffix: 'MIL',
+      caret: false,
+      typing: true,
+    });
+    w.shot.clicks = 48;
+    w.shot.entry = '4.8';
+    expect(padEntry(w).value).toBe('4.8');
+  });
+
+  it('a windage turret shows its side once it is off zero', () => {
+    const w = dial({ kind: 'windDope', clicks: 0, entry: '0.0' });
+    expect(padEntry(w)).toMatchObject({ label: 'HOLD', value: '0.0', prefix: '', caret: false });
+    w.shot.clicks = -13;
+    w.shot.entry = '1.3';
+    w.shot.side = -1;
+    expect(padEntry(w)).toMatchObject({ value: '1.3', prefix: 'L' });
+    w.shot.clicks = 8;
+    w.shot.entry = '0.8';
+    w.shot.side = 1;
+    expect(padEntry(w)).toMatchObject({ value: '0.8', prefix: 'R' });
+  });
+
+  it('a turret sent at zero shows no side in flight; a typed zero keeps the side picked', () => {
+    const sent = { kind: 'windDope', phase: 'flight', entry: '0.0', said: { wind: 0 } } as const;
+    expect(padEntry(dial({ ...sent, clicks: 0 }))).toMatchObject({ value: '0.0', prefix: '' });
+    expect(padEntry(staged({ ...sent, side: -1 }))).toMatchObject({ value: '0.0', prefix: 'L' });
+  });
+
+  it('a nudge is seen pressed; a swipe presses nothing', () => {
+    const w = dial({ kind: 'dope' });
+    w.input.cmd = 'right';
+    w.events.emit('entryChanged', { text: '0.1', side: 1 });
+    expect(padPressed(w)).toBe('right');
+    w.time += 1;
+    w.input.cmd = null;
+    w.events.emit('entryChanged', { text: '0.5', side: 1 });
+    expect(padPressed(w)).toBeNull();
+    w.input.cmd = 'back';
+    w.events.emit('entryChanged', { text: '0.0', side: 1 });
+    expect(padPressed(w)).toBe('back');
   });
 });

@@ -96,6 +96,8 @@ export interface SimOptions {
   today?: number;
   /** The rifle; default `DEFAULT_RIFLE`. */
   rifle?: Rifle;
+  /** Angle steps are dialed on the turrets (the INPUT setting); default the pad. */
+  turrets?: boolean;
   /** Called after every tick (for test probes). */
   onTick?: (w: World) => void;
 }
@@ -120,6 +122,7 @@ function worldOptions(seed: string, o: SimOptions): WorldOptions {
     memory: o.memory,
     today: o.today,
     rifle: o.rifle,
+    turrets: o.turrets,
   };
 }
 

@@ -25,6 +25,8 @@ export interface DebugFlags {
   readonly save: DebugSaveId | null;
   /** Start with audio muted, for automated/browser checks. */
   readonly mute: boolean;
+  /** Strings are played on the turrets whatever the INPUT setting says. */
+  readonly turrets: boolean;
 }
 
 function num(v: string | null): number | null {
@@ -50,6 +52,7 @@ export function parseFlags(search: string, dev: boolean): DebugFlags {
     h: dev ? num(q.get('h')) : null,
     save: dev && (save === 'fresh' || save === 'mid' || save === 'all') ? save : null,
     mute: dev && q.has('mute'),
+    turrets: dev && q.has('turrets'),
   });
 }
 

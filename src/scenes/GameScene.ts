@@ -7,12 +7,14 @@ import type { Scene, ScenePointer } from '../engine/scene';
 import { createGame, type Game } from '../game/game';
 import { hudLayout, hudPauseHit } from '../game/hud';
 import { cashOut, startRun, summarize } from '../game/lesson';
-import { cmdAt, cmdForKeyIn, inScope } from '../game/pad';
+import { cmdAt, cmdForKeyIn, inScope, turretAt, turretLive } from '../game/pad';
 import { coldBoreSpec } from '../game/srs';
 import type { Renderer } from '../gfx/renderer';
 import { input } from '../input';
-import { activeRifle, getMemory, passedUnits, recordLesson } from '../meta';
+import { activeRifle, getMemory, getSettings, passedUnits, recordLesson } from '../meta';
 import { SCOPE_VIEW } from '../content/grading';
+import { TURRET } from '../content/turret';
+import { createSpin, spinDown, spinMove, spinReset, spinTick, spinUp } from '../ui/turret';
 import type { Cmd } from '../sim/types';
 import type { World } from '../sim/world';
 import { flow, today, type ResultsData } from './flow';
@@ -29,6 +31,9 @@ export interface GameSceneData {
 /** Arrow keys nudge the view: the drag they stand for, in steps of `SCOPE_VIEW.nudge`. */
 /** Presses kept for the ticks to come: more than anyone types between two frames. */
 const CMD_QUEUE = 16;
+
+/** The INPUT setting (or `?turrets`): angles are dialed, not typed. */
+const turretsOn = (): boolean => flags.turrets || getSettings().input === 'turrets';
 
 const NUDGES: Readonly<Record<string, readonly [number, number]>> = {
   ArrowLeft: [-1, 0],
@@ -71,6 +76,9 @@ export class GameScene implements Scene {
   private lastY = 0;
   private dragX = 0;
   private dragY = 0;
+  /** A swipe on a turret's drum, and the clicks the arrow keys have asked for since the last tick. */
+  private readonly spin = createSpin();
+  private keyClicks = 0;
   private today = 0;
   /** The string has been written to the save, finished or not: it is never written twice. */
   private recorded = false;
@@ -103,6 +111,7 @@ export class GameScene implements Scene {
       memory,
       today: this.today,
       rifle: activeRifle(),
+      turrets: turretsOn(),
     });
     const w = this.game.world;
     GameScene.current = this;
@@ -113,6 +122,8 @@ export class GameScene implements Scene {
     this.dragging = false;
     this.dragX = 0;
     this.dragY = 0;
+    spinReset(this.spin);
+    this.keyClicks = 0;
     this.recorded = false;
     this.results = null;
     w.events.on('pauseRequested', () => {
@@ -199,6 +210,7 @@ export class GameScene implements Scene {
     // Keys are laid out in playfield coordinates; the pointer arrives in buffer ones.
     const y = e.y - hudLayout().pfTop;
     if (e.type === 'move') {
+      spinMove(this.spin, e.x);
       if (!this.dragging) return;
       this.dragX += e.x - this.lastX;
       this.dragY += y - this.lastY;
@@ -208,6 +220,7 @@ export class GameScene implements Scene {
     }
     if (e.type !== 'down') {
       this.dragging = false;
+      spinUp(this.spin);
       return;
     }
     if (hudPauseHit(e.x, e.y)) {
@@ -218,6 +231,10 @@ export class GameScene implements Scene {
       this.dragging = true;
       this.lastX = e.x;
       this.lastY = y;
+      return;
+    }
+    if (turretAt(w, e.x, y)) {
+      spinDown(this.spin, e.x);
       return;
     }
     const c = cmdAt(w, e.x, y);
@@ -244,6 +261,12 @@ export class GameScene implements Scene {
       // Only while this scene is on top: the pause menu has its own keys.
       if (flow.top() !== this) return;
       const nudge = NUDGES[e.code];
+      const world = this.world;
+      if (nudge && world && turretLive(world)) {
+        // On a turret step the arrows are the turret's: right and up are clicks up.
+        this.keyClicks += (nudge[0] - nudge[1]) * (e.shiftKey ? TURRET.keyBig : 1);
+        return;
+      }
       if (nudge) {
         this.dragX += nudge[0] * SCOPE_VIEW.nudge;
         this.dragY += nudge[1] * SCOPE_VIEW.nudge;
@@ -265,9 +288,15 @@ export class GameScene implements Scene {
     inp.cmd = this.shift();
     inp.dragX = this.dragX;
     inp.dragY = this.dragY;
+    // The setting can change under a pause: the shot reads it when it asks the next step.
+    game.world.turrets = turretsOn();
+    // A drum left spinning does not carry into the next question.
+    if (!turretLive(game.world)) spinReset(this.spin);
+    inp.clicks = this.keyClicks + spinTick(this.spin);
     if (GameScene.driver && !this.recorded) GameScene.driver(game.world);
     this.dragX = 0;
     this.dragY = 0;
+    this.keyClicks = 0;
     if (input.consumePause()) this.pauseWanted = true;
     game.step(dt);
     if (this.recorded) {

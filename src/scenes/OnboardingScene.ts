@@ -2,7 +2,13 @@ import { playSfx, playSong } from '../audio';
 import { LOADS, rifleFromLoad, type LoadPreset } from '../content/loads';
 import { PAPER } from '../gfx/palette';
 import type { Renderer, TextOpts } from '../gfx/renderer';
-import { completeOnboarding, convertRifle, saveProfile } from '../meta';
+import {
+  completeOnboarding,
+  convertRifle,
+  getSettings,
+  saveProfile,
+  updateSettings,
+} from '../meta';
 import type { Rifle } from '../sim/types';
 import {
   BANDS_GOLD,
@@ -32,6 +38,7 @@ import {
   zoomButtonRect,
 } from '../ui/reticlePreview';
 import { flow } from './flow';
+import { INPUT_NAMES } from './SettingsOverlay';
 
 const HELLO = ['I SPOT. YOU SHOOT.', 'FIRST, WHAT ARE YOU SHOOTING?'] as const;
 
@@ -117,6 +124,10 @@ export class OnboardingScene extends MenuScene {
         items.push(it);
         y += ROW_PITCH;
       }
+      // Not the scope's, but how its turrets are worked: the pad, or the turrets themselves.
+      const style = this.button('input', 8, y, w - 16, ROW_H);
+      style.adjustable = true;
+      items.push(style);
       items.push(this.button('back', 8, foot, 100, 24));
       items.push(this.button('done', w - 8 - 116, foot, 116, 24));
       focus = 'done';
@@ -129,6 +140,12 @@ export class OnboardingScene extends MenuScene {
   }
 
   private cycle(id: string, dir: number): void {
+    if (id === 'input') {
+      // A setting, not part of the profile: saved as it is picked, and in Settings later.
+      sfx('ui_select');
+      updateSettings({ input: getSettings().input === 'turrets' ? 'pad' : 'turrets' });
+      return;
+    }
     const f = CHOICES.find((s) => s.id === id);
     if (!f) return;
     sfx('ui_select');
@@ -261,6 +278,8 @@ export class OnboardingScene extends MenuScene {
         );
       } else if (it.id === 'done') {
         drawButton(r, it, 'DONE', { ...o, tone: 'gold' });
+      } else if (it.id === 'input') {
+        drawValueRow(r, it, 'INPUT', INPUT_NAMES[getSettings().input], o);
       } else {
         const f = SCOPE_FIELDS.find((s) => s.id === it.id);
         if (f) drawValueRow(r, it, f.label, fieldText(f, this.draft), o);

@@ -14,7 +14,12 @@ export interface Settings {
   /** Volume 0..1. */
   sfxVolume: number;
   haptics: boolean;
+  /** How angles are answered in a string: typed on the pad, or dialed on a turret. */
+  input: InputStyle;
 }
+
+export type InputStyle = 'pad' | 'turrets';
+export const INPUT_STYLES: readonly InputStyle[] = ['pad', 'turrets'];
 
 export interface Progress {
   /** Ids of finished strings, in course order (Cold Bore is never listed). */
@@ -85,6 +90,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   musicVolume: 0.7,
   sfxVolume: 0.8,
   haptics: true,
+  input: 'pad',
 });
 
 /** Strings that can be finished, in course order (the Match last). */
@@ -127,6 +133,8 @@ export function normalizeSettings(v: unknown): Settings {
     musicVolume: clamped(s.musicVolume, d.musicVolume, 0, 1),
     sfxVolume: clamped(s.sfxVolume, d.sfxVolume, 0, 1),
     haptics: typeof s.haptics === 'boolean' ? s.haptics : d.haptics,
+    // Saves from before the turrets have no `input`: they stay on the pad.
+    input: INPUT_STYLES.includes(s.input as InputStyle) ? (s.input as InputStyle) : d.input,
   };
 }
 

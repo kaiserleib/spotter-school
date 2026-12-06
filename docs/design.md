@@ -27,10 +27,15 @@ A ballistic calculator with a trainer built on top of it, for precision rifle co
 |---|---|
 | Drag on the scope | Moves the view with the finger (the scene follows the finger, so the reticle's aim moves the other way). |
 | Pad keys | Digits, `.`, backspace, L / R (wind side), CARD, ZOOM, ENTER (SEND on a hold step). Choice steps replace the digits with up to four options. |
-| Keyboard | `0`–`9`, `.`, Backspace, `L` / `R`, Enter (submit / send), Space (skip a wait), `B` (card), `Z` (zoom), arrows (nudge the view 2 px, repeats while held), Esc / `P` (pause). Space, Enter or a tap below the scope also skips Mirage's line between shots. On a choice step `1`–`4` pick an option. |
+| Turret (INPUT set to TURRETS) | On an `elev` or `windTyped` step a turret stands in the pad's place. A swipe across its drum turns it, 4 logical px to the click; the scale follows the finger, so a swipe to the **left** turns it up (windage: to the right). A finger lifted in mid-swipe leaves it spinning; it slows and stops on a click. `-1 CLICK` and `+1 CLICK` nudge it, ZERO returns it to zero, CARD and ZOOM are where the pad has them, ENTER sends what is dialed. |
+| Keyboard | `0`–`9`, `.`, Backspace, `L` / `R`, Enter (submit / send), Space (skip a wait), `B` (card), `Z` (zoom), arrows (nudge the view 2 px, repeats while held), Esc / `P` (pause). Space, Enter or a tap below the scope also skips Mirage's line between shots. On a choice step `1`–`4` pick an option. On a turret step the arrows are the turret's: Right or Up one click up, Left or Down one click down, with Shift ten; `L` / `R` are the nudge keys and Backspace is ZERO. |
 | Pause | Top-right of the HUD, 44 CSS px. Auto-pause when the app is hidden. |
 
-One press reaches the sim per tick as `world.input.cmd`; presses that arrive faster wait in a queue of 16, so none is dropped; drags arrive as `world.input.dragX/Y` in logical px.
+One press reaches the sim per tick as `world.input.cmd`; presses that arrive faster wait in a queue of 16, so none is dropped; drags arrive as `world.input.dragX/Y` in logical px, and a turret's turning as `world.input.clicks`, whole clicks per tick.
+
+**Pad or turrets.** INPUT in Settings (and on onboarding's scope step) is `PAD` (the default) or `TURRETS`. It decides how the two angle steps are answered: `elev` (the `dope` question) and `windTyped` (`windDope` and `call`). Ranges, reticle readings, the clock's options and the hold in the reticle are the same either way. Changed under a pause, it takes effect with the next step asked; the question on screen keeps its keys.
+
+**The turrets** (`src/content/turret.ts`). One click is the scope's: 0.1 mil or 0.25 MOA. The elevation turret dials up from zero and never below it, to 30 mil or 100 MOA. The windage turret dials through zero, 15 mil or 50 MOA to each side; its sign is the side. Whatever is dialed is kept as the same entry and side the pad would hold (`5.3`, `L 1.3`), so the entry line shows it live, the scope's readout follows the elevation turret, and ENTER grades it exactly as if it had been typed. A turret can be sent at zero. Each click is heard (`turret`) and felt (a light haptic), at most one per 25 ms however fast it spins; the click that reaches or passes a whole-number mark is the heavier `turret_mark`.
 
 ## The screen
 
@@ -44,7 +49,7 @@ Playfield 240 × 400 logical px; taller phones add HUD bands above and below.
 | Card strip | 214–250 | covers Mirage's row while the card is open (from the first question on; not during a correction) |
 | Prompt strip | 3–15 (in the top band), or 15–27 over the scope's top cap when there is no band | the question on one line while the card strip covers the bubble |
 | Entry line | 252–274 | what is being asked for and what is typed: `RANGE  585 YD`, `HOLD  R 0.8 MIL` |
-| Pad | 276–400 | 4 columns × 4 rows; keys 58×29 with 2 px gaps, starting at x 1, y 278 |
+| Pad, or a turret | 276–400 | 4 columns × 4 rows; keys 58×29 with 2 px gaps, starting at x 1, y 278 |
 
 Pad layout:
 
@@ -56,6 +61,18 @@ L/R    0     .    ENTER
 ```
 
 `L/R` is one key that flips the wind side (it shows the side picked) and is dimmed when the step has no side. ENTER reads SEND on a `windHold` step. On a choice step the top three rows show the options as wide keys (up to three; a fourth takes the fourth row; all are 178×29, across the first three columns) and CARD and ZOOM stay in the right column.
+
+Turret layout (INPUT set to TURRETS, on an `elev` or `windTyped` step):
+
+```
+┌───────────────────┐  ZERO
+│       drum        │  CARD
+│  178×91 at (1,278)│  ZOOM
+└───────────────────┘
+ -1 CLICK   +1 CLICK   ENTER
+```
+
+The drum covers the pad's first three columns and rows; ZERO, CARD, ZOOM and ENTER are the pad's right column (ZERO where BACK is); the two nudges are 88×29 under the drum. Every key is as tall as a pad key. Elevation is engraved `0 1 2 …`, windage `… L2 L1 0 R1 R2 …` with zero in rust; in MOA every second whole number is engraved. After the step is answered the turret stays, dimmed, through the flight and the feedback, and turns back to zero when the next one is asked.
 
 **Scope scale.** At low power 1 mil of the target image is 14 logical px, so the circle shows ±6.9 mils; at high power 28 px (±3.4 mils). ZOOM flips between them. On a 3× phone a tenth of a mil is 4 to 9 device px.
 
@@ -243,7 +260,7 @@ The HUD shows progress, not a score. XP accumulates across strings into a rank: 
 
 **The save** (`src/meta`), schema version 1:
 
-- settings (music, sfx, haptics);
+- settings (music, sfx, haptics, input: `pad` or `turrets`; a save without it is on the pad);
 - up to three rifle profiles and which is active;
 - memory for all 84 items (the active profile's view), plus each inactive profile's shelved elevation, wind and call items;
 - per string: finished, best hits; per unit: Qualification passed (the patch);
@@ -259,13 +276,13 @@ RESET PROGRESS erases everything except settings and the rifle profiles.
 
 Boot → (first launch: Onboarding) → Title → Course → a string → Results → Course.
 
-- **Onboarding** (once): Mirage says one line, then PICK YOUR LOAD (the four examples or ENTER MY OWN, and a UNITS row: imperial or metric), then the scope (unit, focal plane, pattern, shown live), then DONE. Everything can be changed later.
+- **Onboarding** (once): Mirage says one line, then PICK YOUR LOAD (the four examples or ENTER MY OWN, and a UNITS row: imperial or metric), then the scope (unit, focal plane, pattern, shown live, and INPUT: pad or turrets), then DONE. Everything can be changed later.
 - **Title**: the logo over the dawn range, Mirage with his greeting or guilt line, the streak, and PLAY (the course), RIFLE, DOPE CARD, STATS, SETTINGS.
 - **Course**: a vertical path of ten units, each with its three strings (card open, peek, Qualification) and its patch; Cold Bore at the top when unlocked, with how many items are due; locked units dimmed.
 - **Rifle**: the three profile slots; for the active one, the load, the air and the scope as a list of fields. Tapping a number opens the pad over it; tapping a choice cycles it. The reticle is shown live at the top.
 - **Dope Card**: the calculator. A table for the active rifle every 100 (or 50, or 25: a STEP button) from 100 to 1000: range, come-up, reference-wind hold, drop, velocity, energy, time of flight; rows at the card's hundreds tinted by the item's strength, from paper to gold. PRINT makes a one-page card through the browser.
 - **Stats**: rank and XP, streak, cold-bore record, totals, hit rate by item kind, the Match records.
-- **Settings**, **Pause** (RESUME, RESTART, SETTINGS, QUIT; END MATCH in the Match), **Results** (hits of shots, XP, items promoted, each miss with what was said and what was right, the streak, a line from Mirage; RETRY, CONTINUE).
+- **Settings** (music, sfx, haptics, INPUT, the privacy policy, RESET PROGRESS; from the title and from a string's pause menu), **Pause** (RESUME, RESTART, SETTINGS, QUIT; END MATCH in the Match), **Results** (hits of shots, XP, items promoted, each miss with what was said and what was right, the streak, a line from Mirage; RETRY, CONTINUE).
 
 **The printed card**: black on white, one page, the rifle's name and inputs across the top, then range, come-up, wind (reference wind, full value), and a blank notes column; the air it was computed for; the date; the line about confirming on a range. Sized to cut out at 4 × 6 in.
 
@@ -287,6 +304,7 @@ No music during a string: a low wind bed, and the shot. One menu song.
 | `dirt` | a miss: a dull puff |
 | `key`, `key_back`, `key_enter` | pad presses |
 | `zoom` | the power ring |
+| `turret`, `turret_mark` | one click of a turret; the heavier one as a whole-number mark goes by |
 | `card_open`, `card_shut` | the card |
 | `right`, `wrong` | a no-shot question graded |
 | `strike` | a Qualification miss |
@@ -301,13 +319,13 @@ No music during a string: a low wind bed, and the shot. One menu song.
 
 ## Bots and balance
 
-Bots answer through `world.input` like a player.
+Bots answer through `world.input` like a player. When a step is on a turret (`shot.dial`) they spin it to the clicks that read their answer, three clicks a tick, and send it: the same answers, so the same grades.
 
 - `dopeBot`: knows everything; types the true values and holds the true wind. Must clear every string with no misses.
 - `learnerBot(skill)`: knows an item with a probability that grows with exposure and decays by the day; when it doesn't know, it answers with an error drawn from a spread (range ±12%, angles ±0.4 mil, wrong side one time in five). Even when it knows, it reads the reticle only to a few hundredths of a mil and slips now and then. Its rates (`SKILLS` and `LEARNER` in `tests/sim/bots.ts`) are a model calibrated by hand, not measured from people.
 - `godBot`: `dopeBot` with misses off, for filming.
 
-`tests/sim/course.ts` plays a learner through the course by the day (three strings a day, Cold Bore first, the real save rules). `tests/sim/balance.test.ts` asserts and prints the table; `tests/sim/playthrough.test.ts` is `dopeBot` over every string for every load, unit, focal plane and unit system.
+`tests/sim/course.ts` plays a learner through the course by the day (three strings a day, Cold Bore first, the real save rules). `tests/sim/balance.test.ts` asserts and prints the table; `tests/sim/playthrough.test.ts` is `dopeBot` over every string for every load, unit, focal plane and unit system, and again on the turrets for the dope, wind and call units in mil and MOA.
 
 Measured for the typical learner over 10 seeds (the table is in `tickets/T24-integration.md`): card-open strings always finish; a first-try Qualification passes two times in three (69%) and nearly always by the third try (99%); Cold Bore takes 6 to 20 shots (15 on average); unit 9 is passed on day 14 to 16 and 51 of 84 items are mastered by day 30. A string takes from under a minute (recall: a come-up, a wind, the clock) through about two minutes (milling, wind calls) to three or four (whole shots). The test holds these as ranges: first try 40–75%, by the third at least 85%, 45 s to 255 s a string.
 

@@ -246,6 +246,51 @@ export const SFX = {
     },
     { wave: 'triangle', freq: 420, attack: 0.001, decay: 0.025, vol: 0.05 },
   ],
+  // One click of a turret: a dry tick with a little body under it, shorter and quieter
+  // than a key, so thirty in a row are a ratchet and not a buzz.
+  turret: [
+    {
+      wave: 'noise',
+      freq: 1.4,
+      attack: 0.001,
+      decay: 0.005,
+      release: 0.004,
+      vol: 0.05,
+      highpass: 3800,
+      lowpass: 9500,
+    },
+    {
+      wave: 'square',
+      duty: 0.25,
+      freq: 560,
+      attack: 0.001,
+      decay: 0.007,
+      release: 0.004,
+      vol: 0.03,
+    },
+  ],
+  // A whole-number mark going by: the same click with more weight.
+  turret_mark: [
+    {
+      wave: 'noise',
+      freq: 1,
+      attack: 0.001,
+      decay: 0.008,
+      release: 0.006,
+      vol: 0.06,
+      highpass: 1800,
+      lowpass: 8000,
+    },
+    {
+      wave: 'square',
+      duty: 0.25,
+      freq: 370,
+      attack: 0.001,
+      decay: 0.016,
+      release: 0.006,
+      vol: 0.05,
+    },
+  ],
 
   // --- The card. ---
   card_open: [
@@ -396,6 +441,9 @@ export const SFX_LIMITS: Partial<Record<SfxId, { perId: number; minGap: number }
   flight: { perId: 1, minGap: 0.1 },
   key: { perId: 2, minGap: 0.03 },
   zoom: { perId: 2, minGap: 0.04 },
+  // The shot module already spaces the clicks; these only keep a frame hitch from muting one.
+  turret: { perId: 3, minGap: 0.012 },
+  turret_mark: { perId: 2, minGap: 0.012 },
   mirage: { perId: 1, minGap: 0.1 },
 };
 export const SFX_IDS = Object.keys(SFX) as SfxId[];

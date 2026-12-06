@@ -19,16 +19,19 @@ import {
   type PadKey,
   type PadState,
 } from '../../ui/pad';
+import { drawTurret, turretDrumAt, type TurretKind, type TurretView } from '../../ui/turret';
 import type { GameModule } from '../module';
+import { dialMax, dialMin } from '../shot';
 import {
   buildMode,
   cardLive,
   emptyEntryText,
+  entrySide,
   entryText,
   nextLive,
   OPT_CMDS,
   padKindOf,
-  sideLetter,
+  turretKindOf,
   type EntryText,
   type PadMode,
 } from './mode';
@@ -63,6 +66,10 @@ interface PadRun {
   grade: Grade | null;
   next: boolean;
   card: boolean;
+  dial: TurretKind | null;
+  /** Where the drum is drawn, clicks: it eases to `shot.clicks`, and when that was last done. */
+  pos: number;
+  posT: number;
   pressed: Cmd | null;
   pressedUntil: number;
   // The entry as last heard, to tell which key changed it.
@@ -94,6 +101,9 @@ function create(w: World): PadRun {
     grade: null,
     next: false,
     card: false,
+    dial: null,
+    pos: 0,
+    posT: 0,
     pressed: null,
     pressedUntil: 0,
     text: '',
@@ -110,7 +120,11 @@ function create(w: World): PadRun {
     const side = s.side;
     s.text = e.text;
     s.side = e.side;
-    if (e.side !== side) press(w, s, PAD_SIDE_CMD);
+    if (w.shot.dial) {
+      // The dial moved: a key is only down if a key moved it (not a swipe).
+      const c = w.input.cmd;
+      if (c === 'left' || c === 'right' || c === 'back') press(w, s, c);
+    } else if (e.side !== side) press(w, s, PAD_SIDE_CMD);
     else if (e.text.length < was.length) press(w, s, 'back');
     else if (e.text !== was) {
       const c = e.text.charCodeAt(e.text.length - 1);
@@ -141,13 +155,15 @@ function sync(w: World): PadRun {
   const shot = w.shot;
   const next = nextLive(shot);
   const card = cardLive(w);
+  const dial = turretKindOf(shot);
   if (
     s.phase === shot.phase &&
     s.q === shot.q &&
     s.step === shot.step &&
     s.grade === shot.grade &&
     s.next === next &&
-    s.card === card
+    s.card === card &&
+    s.dial === dial
   ) {
     return s;
   }
@@ -157,7 +173,8 @@ function sync(w: World): PadRun {
   s.grade = shot.grade;
   s.next = next;
   s.card = card;
-  s.mode = buildMode(padKindOf(shot), card);
+  s.dial = dial;
+  s.mode = buildMode(padKindOf(shot), card, dial);
   const e = entryText(w, s.entry);
   if (e.truth !== '') {
     s.truthX =
@@ -182,7 +199,7 @@ export function padEntry(w: World): EntryText {
   const e = s.entry;
   if (e.typing) {
     e.value = w.shot.entry;
-    if (s.mode.sideLive) e.prefix = sideLetter(w.shot.side);
+    if (s.mode.sideLive || s.mode.turret?.kind === 'wind') e.prefix = entrySide(w.shot);
   }
   return e;
 }
@@ -201,7 +218,7 @@ export function cmdAt(w: World, x: number, y: number): Cmd | null {
   const shot = w.shot;
   const k: PadKey | null = padKeyAt(m.keys, x, y);
   if (k && m.live.has(k.cmd)) {
-    if (k.cmd === PAD_SIDE_CMD) return shot.side < 0 ? 'right' : 'left';
+    if (k.cmd === PAD_SIDE_CMD && !m.turret) return shot.side < 0 ? 'right' : 'left';
     if (k.cmd === 'enter' && m.kind === 'next') return 'next';
     return k.cmd;
   }
@@ -211,6 +228,18 @@ export function cmdAt(w: World, x: number, y: number): Cmd | null {
   // Between questions there is nothing to answer: a press skips the line Mirage is saying.
   if (shot.q === null || shot.phase === 'idle') return 'next';
   return null;
+}
+
+/** A turret step is being asked: the drum turns, and the arrow keys are its. */
+export function turretLive(w: World): boolean {
+  return w.shot.dial && w.shot.phase === 'ask' && sync(w).mode.turret !== null;
+}
+
+/** True when playfield (x, y) is on the drum of a turret being asked: a swipe from here turns it. */
+export function turretAt(w: World, x: number, y: number): boolean {
+  if (!turretLive(w)) return false;
+  const t = sync(w).mode.turret;
+  return t !== null && turretDrumAt(t.drum, x, y);
 }
 
 /** True when playfield (x, y) is inside the scope: a drag that starts here moves the view. */
@@ -259,7 +288,21 @@ export function cmdForKeyIn(w: World, code: string): Cmd | null {
   return c;
 }
 
-function draw(w: World, r: Renderer): void {
+// The drum eases to where the dial stands, so a click is seen to turn.
+const DRUM_EASE = 40;
+const DRUM_SNAP = 0.02;
+const view: TurretView = { kind: 'elev', unit: 'mil', pos: 0, min: 0, max: 0, dimmed: false };
+
+function easeDrum(w: World, s: PadRun, alpha: number): void {
+  const now = w.time + alpha / 60;
+  const dt = Math.min(Math.max(now - s.posT, 0), 0.1);
+  s.posT = now;
+  const to = w.shot.dial ? w.shot.clicks : 0;
+  s.pos += (to - s.pos) * (1 - Math.exp(-dt * DRUM_EASE));
+  if (Math.abs(to - s.pos) < DRUM_SNAP) s.pos = to;
+}
+
+function draw(w: World, r: Renderer, alpha: number): void {
   const s = sync(w);
   const down = w.time < s.pressedUntil;
   // The keys change a beat after the press that changed them, so the press is seen.
@@ -281,6 +324,19 @@ function draw(w: World, r: Renderer): void {
   padState.side = m.sideLive ? w.shot.side : 0;
   padState.enterLabel = m.enterLabel;
   drawPad(r, m.keys, padState);
+  if (m.turret) {
+    easeDrum(w, s, alpha);
+    const step = m.turret.kind === 'elev' ? 'elev' : 'windTyped';
+    view.kind = m.turret.kind;
+    view.unit = w.rifle.scope.unit;
+    view.pos = s.pos;
+    view.min = dialMin(step, view.unit);
+    view.max = dialMax(step, view.unit);
+    view.dimmed = m.kind === 'wait' || m.kind === 'next';
+    drawTurret(r, m.turret.drum, view);
+  } else {
+    s.pos = 0;
+  }
 }
 
 /** Presentation only: reads the world, never writes it. */

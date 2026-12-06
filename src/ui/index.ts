@@ -27,5 +27,6 @@ export { backdropLayout, RANGE_H } from './backdrop';
 export { bindWasdNav, wasdNav } from './keys';
 export { GAME_NAME, GAME_TITLE, GAME_VERSION, PRIVACY_URL } from '../config';
 export * from './pad';
+export * from './turret';
 export * from './fields';
 export * from './reticlePreview';

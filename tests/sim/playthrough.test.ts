@@ -39,7 +39,7 @@ function play(seed: string, lessonId: string, opts: SimOptions = {}, bot = dopeB
         ? (w) => {
             if (w.lesson.shots >= MATCH_STAGES * STAGE.shots && w.shot.phase === 'idle') cashOut(w);
           }
-        : undefined,
+        : opts.onTick,
   });
 }
 
@@ -119,6 +119,60 @@ describe('every string, played by someone who knows their dope', () => {
       expect(run.result.outcome).toBe('victory');
       expect(fell, LOADS[load]!.name).toBe(0);
     }
+  });
+});
+
+describe('the same strings, dialed on the turrets', () => {
+  // The INPUT setting changes how an angle gets in, never what is asked or how it is graded.
+  const STRINGS = ['u1-test', 'u2-open', 'u7-peek', 'u8-test', 'u9-open'];
+
+  for (const unit of UNITS) {
+    it(`${unit}: dope, the wind column and wind calls are cleared with no misses`, () => {
+      const rifle = rifleOf(
+        unit === 'mil' ? 0 : 1,
+        unit,
+        'ffp',
+        unit === 'mil' ? 'imperial' : 'metric',
+      );
+      for (const id of STRINGS) {
+        const dialedSteps: string[] = [];
+        const run = play(`dial:${id}`, id, {
+          rifle,
+          turrets: true,
+          onTick: (w) => {
+            const q = w.shot.q;
+            if (q && w.shot.phase === 'ask' && w.shot.dial) dialedSteps.push(q.kind);
+          },
+        });
+        expectClean(run, LESSONS[id] as LessonSpec, `${unit} ${id}`);
+        // Angles went in on a turret; a whole shot's range and hold did not.
+        const kinds = new Set(dialedSteps);
+        if (id === 'u9-open') expect([...kinds]).toEqual([]);
+        else expect(kinds.size, id).toBe(1);
+        // The same string typed asks the same questions and ends with the same score.
+        const typed = play(`dial:${id}`, id, { rifle });
+        const asks = (r: SimRun): string[] =>
+          r.events.filter((e) => e.type === 'questionAsked').map((e) => e.data);
+        expect(asks(run), id).toEqual(asks(typed));
+        expect(run.stats, id).toEqual(typed.stats);
+        expect(run.memory, id).toEqual(typed.memory);
+      }
+    });
+  }
+
+  it('is as repeatable as typing', () => {
+    const a = play('dial-det', 'u8-test', { turrets: true });
+    expect(play('dial-det', 'u8-test', { turrets: true }).hash).toBe(a.hash);
+    expect(play('dial-det', 'u8-test').hash).not.toBe(a.hash);
+  });
+
+  it('a learner and a player who is always wrong can work the turrets too', () => {
+    const wrong = play('dial-wrong', 'u7-test', { turrets: true }, wrongBot());
+    expect(wrong.result.outcome).toBe('death');
+    expect(wrong.stats.hits).toBe(0);
+    const learner = play('dial-learn', 'u1-peek', { turrets: true }, learnerBot(SKILLS.expert));
+    expect(learner.result.outcome).toBe('victory');
+    expect(learner.stats.hits).toBeGreaterThan(6);
   });
 });
 

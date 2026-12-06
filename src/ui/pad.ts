@@ -7,7 +7,8 @@ import type { Cmd } from '../sim/types';
 // The number pad as a widget (docs/design.md → "The screen"): layout, typing rules,
 // hit-testing and drawing. Which keys are live, and what a tap does, is the caller's.
 
-export type PadKeyKind = 'digit' | 'named' | 'enter' | 'option';
+/** `nudge`: a turret's one-click keys, which carry `left` and `right` and are never the side key. */
+export type PadKeyKind = 'digit' | 'named' | 'enter' | 'option' | 'nudge';
 
 export interface PadKey {
   cmd: Cmd;
@@ -156,9 +157,11 @@ const ENTRY_LABEL: TextOpts = { color: PAPER.dark };
 const ENTRY_VALUE: TextOpts = { color: PAPER.hot };
 const ENTRY_SUFFIX: TextOpts = { color: PAPER.dark, align: 'right' };
 
+const isSideKey = (k: PadKey): boolean => k.cmd === PAD_SIDE_CMD && k.kind !== 'nudge';
+
 function keyLabel(k: PadKey, s: PadState): string {
   if (k.kind === 'enter') return s.enterLabel;
-  if (k.cmd === PAD_SIDE_CMD) return s.side < 0 ? 'L' : s.side > 0 ? 'R' : 'L/R';
+  if (isSideKey(k)) return s.side < 0 ? 'L' : s.side > 0 ? 'R' : 'L/R';
   return k.label;
 }
 
@@ -172,7 +175,7 @@ function keySprite(k: PadKey, s: PadState): string | undefined {
 
 function drawKey(r: Renderer, k: PadKey, s: PadState): void {
   const enter = k.kind === 'enter';
-  const dimmed = s.disabled.has(k.cmd) || (k.cmd === PAD_SIDE_CMD && s.side === 0);
+  const dimmed = s.disabled.has(k.cmd) || (isSideKey(k) && s.side === 0);
   const p = s.pressed === k.cmd && !dimmed ? 1 : 0;
   const ctx = r.ctx;
   if (dimmed) ctx.globalAlpha = DISABLED_ALPHA;
