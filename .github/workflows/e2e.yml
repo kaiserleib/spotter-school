@@ -1,0 +1,44 @@
+name: Browser tests
+
+# The Playwright suite, apart from the deploy: pages.yml does not wait for this workflow,
+# so a slow or flaky hosted runner can never hold back the live app.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # e2e/playwright.config.ts: its own dev server, never a reused one.
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # Whatever e2e/playwright.config.ts defines: every project, every spec.
+      - run: npm run e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: test-results
+          # Playwright writes beside its config; the root path covers a config that moves it.
+          path: |
+            e2e/test-results/
+            test-results/
+          retention-days: 7
+          if-no-files-found: ignore

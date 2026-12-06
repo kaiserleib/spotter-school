@@ -19,6 +19,8 @@ import {
 } from '../src/audio';
 
 installAudio();
+// Automated checks open every tools page with ?mute, as they do the app.
+if (new URLSearchParams(location.search).has('mute')) setMuted(true);
 
 const root = document.getElementById('audio')!;
 const stats = document.getElementById('stats')!;
@@ -84,6 +86,7 @@ const mute = button(mixer, 'Mute', () => {
   setMuted(!isMuted());
   mute.classList.toggle('on', isMuted());
 });
+mute.classList.toggle('on', isMuted());
 let paused = false;
 const pause = button(mixer, 'Game pause', () => {
   paused = !paused;

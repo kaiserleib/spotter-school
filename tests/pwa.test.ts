@@ -1,8 +1,16 @@
+import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import game from '../game.config.json';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { ICON_BG, renderIcon, renderScene } from '../tools/pwa/icons';
+import { INK, PAPER, PLATE, SAND, SHELL, SKY } from '../src/gfx/palette';
+import {
+  ICON_ART_AT,
+  ICON_BACKDROP_AT,
+  ICON_BG,
+  renderIcon,
+  renderScene,
+} from '../tools/pwa/icons';
 import { STATIC_PRECACHE, WEB_ICONS } from '../tools/pwa/plugin';
 import { encodePng, pngSize } from '../tools/pwa/png';
 
@@ -25,29 +33,73 @@ describe('PWA icons', () => {
 
   it('sits on the theme color', () => {
     expect(ICON_BG).toBe(game.themeColor);
-    expect(hexAt(renderIcon(192, 'square'), 0, 0)).toBe(ICON_BG);
+    // The scope is a disc: every corner of the square icon is the theme color.
+    const img = renderIcon(192, 'square');
+    expect(hexAt(img, ICON_BACKDROP_AT[0] * 3, ICON_BACKDROP_AT[1] * 3)).toBe(ICON_BG);
+    for (const [x, y] of [
+      [0, 0],
+      [191, 0],
+      [0, 191],
+      [191, 191],
+    ] as const)
+      expect(hexAt(img, x, y)).toBe(ICON_BG);
+    const mask = renderIcon(512, 'maskable');
+    for (const [x, y] of [
+      [0, 0],
+      [511, 0],
+    ] as const)
+      expect(hexAt(mask, x, y)).toBe(ICON_BG);
+  });
+
+  it('is a picture, not a flat colour, and still one at 48 px', () => {
+    const colours = (img: Img): number => {
+      const seen = new Set<number>();
+      for (let i = 0; i < img.data.length; i += 4)
+        seen.add(
+          ((img.data[i] ?? 0) << 16) | ((img.data[i + 1] ?? 0) << 8) | (img.data[i + 2] ?? 0),
+        );
+      return seen.size;
+    };
+    const scene = renderScene(0);
+    expect([scene.w, scene.h]).toEqual([64, 64]);
+    // Sky bands, hills, sand, plate, reticle, hat and tortoise: well over a dozen colours.
+    expect(colours(scene)).toBeGreaterThan(16);
+    expect(colours(renderIcon(48, 'square'))).toBeGreaterThan(16);
+    // No more than half the scene is bare backdrop.
+    let bare = 0;
+    for (let y = 0; y < 64; y++)
+      for (let x = 0; x < 64; x++) if (hexAt(scene, x, y) === ICON_BG) bare++;
+    expect(bare).toBeLessThan(64 * 64 * 0.5);
+    // The plate, the reticle, the sky, the hat and Mirage's skin and eyes are all there.
+    const has = (hex: string): boolean => {
+      for (let y = 0; y < 64; y++)
+        for (let x = 0; x < 64; x++) if (hexAt(scene, x, y) === hex) return true;
+      return false;
+    };
+    for (const hex of [PLATE.light, INK, SKY.base, SAND.base, SHELL.light, PAPER.hot])
+      expect(has(hex), hex).toBe(true);
   });
 
   it('maskable art is the square art inset by 10% per side', () => {
     const square = renderScene(0);
     const mask = renderScene(8);
     expect(square.w / mask.w).toBe(0.8);
-    // Sprite pixels land at the same place relative to the scene.
-    for (const [x, y] of [
-      [32, 20],
-      [32, 44],
-    ] as const) {
-      expect(hexAt(mask, x + 8, y + 8)).toBe(hexAt(square, x, y));
-      expect(hexAt(square, x, y)).not.toBe(ICON_BG);
-    }
+    // The whole scene lands at the same place relative to the margin.
+    for (let y = 0; y < 64; y++)
+      for (let x = 0; x < 64; x++) expect(hexAt(mask, x + 8, y + 8)).toBe(hexAt(square, x, y));
+    for (const [x, y] of ICON_ART_AT) expect(hexAt(square, x, y)).not.toBe(ICON_BG);
     // Nothing but backdrop in the corners a circular mask cuts off.
     expect(hexAt(mask, 2, 2)).toBe(ICON_BG);
+    expect(hexAt(mask, 77, 2)).toBe(ICON_BG);
+    // Mirage runs on to the bottom edge, so a mask cuts him off, not the scene's edge.
+    expect(hexAt(mask, 40, 79)).not.toBe(ICON_BG);
   });
 
   it('integer scales stay crisp pixel art', () => {
     const scene = renderScene(0);
     const img = renderIcon(192, 'square');
-    expect(hexAt(img, 3 * 32 + 2, 3 * 20 + 2)).toBe(hexAt(scene, 32, 20));
+    for (const [x, y] of ICON_ART_AT)
+      expect(hexAt(img, 3 * x + 2, 3 * y + 2)).toBe(hexAt(scene, x, y));
   });
 
   it('encodes a valid, deterministic PNG', () => {
@@ -75,15 +127,45 @@ describe('identity', () => {
     expect(game.site.endsWith(`/${game.slug}/`)).toBe(true);
   });
 
-  it('keeps the Apple team id out of the repo', () => {
-    // Game repos are public. The team id lives in .env.local (APPLE_TEAM_ID).
+  it('holds no private values in any tracked file', () => {
+    // The repository is public. The Apple team id lives in .env.local (APPLE_TEAM_ID),
+    // and the one contact address is on the privacy page.
     expect(Object.keys(game)).not.toContain('appleTeamId');
+    const tracked = execSync('git ls-files', { encoding: 'utf8' })
+      .split('\n')
+      .filter((f) => f && f !== 'package-lock.json');
+    expect(tracked.length).toBeGreaterThan(50);
+    const address = /[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}\b/i;
+    // An id written out beside the words, or assigned to one of the names it goes by.
+    const teamId =
+      /[Tt]eam[ _-]?[Ii][Dd]\W{1,4}[A-Z0-9]{10}\b|(DEVELOPMENT_TEAM|APPLE_TEAM_ID|teamID)\W{1,12}[A-Z0-9]{10}\b/;
+    // The patterns do catch the real thing (assembled here so this file stays clean).
+    expect(address.test(['someone', 'example.com'].join('@'))).toBe(true);
+    expect(teamId.test(`DEVELOPMENT_TEAM = ${'A1B2C'.repeat(2)};`)).toBe(true);
+    expect(teamId.test(`Apple team id: ${'A1B2C'.repeat(2)}`)).toBe(true);
+    for (const file of tracked) {
+      let text: string;
+      try {
+        text = readFileSync(file, 'utf8');
+      } catch {
+        continue; // deleted in the working tree
+      }
+      if (file !== 'public/privacy.html') expect(address.exec(text)?.[0], file).toBeUndefined();
+      expect(teamId.exec(text)?.[0], file).toBeUndefined();
+    }
+    // The privacy page has exactly the one address stamping wrote, as a link and as its text.
+    const page = readFileSync('public/privacy.html', 'utf8');
+    const found = new Set(page.match(new RegExp(address.source, 'gi')) ?? []);
+    expect(found.size).toBe(1);
   });
 });
 
 describe('PWA manifest', () => {
   const manifest = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8')) as {
     name: string;
+    short_name: string;
+    description: string;
+    categories: string[];
     start_url: string;
     scope: string;
     display: string;
@@ -99,6 +181,36 @@ describe('PWA manifest', () => {
     expect(manifest.orientation).toBe('portrait');
     expect(manifest.background_color).toBe(game.themeColor);
     expect(manifest.theme_color).toBe(game.themeColor);
+  });
+
+  it('has a short name that fits under a home-screen icon', () => {
+    expect(manifest.short_name.length).toBeLessThanOrEqual(12);
+    expect(game.name.startsWith(manifest.short_name)).toBe(true);
+  });
+
+  it('says what the app is: a calculator and a trainer, not a game', () => {
+    const html = readFileSync('index.html', 'utf8').replace(/\s+/g, ' ');
+    expect(manifest.description).toMatch(/ballistic calculator/i);
+    expect(manifest.description).toMatch(/trainer/i);
+    expect(manifest.description).not.toMatch(/arcade|game|template/i);
+    expect(html).toContain(`content="${manifest.description}"`);
+    expect(html).toContain(
+      `<meta name="apple-mobile-web-app-title" content="${manifest.short_name}" />`,
+    );
+    expect(manifest.categories).toEqual(['education', 'sports', 'utilities']);
+  });
+
+  it('the privacy page and the README say the things that have to be true', () => {
+    const page = readFileSync('public/privacy.html', 'utf8').replace(/\s+/g, ' ');
+    expect(page).toContain(game.name);
+    expect(page).toMatch(/no accounts, no ads, no analytics and no tracking/);
+    expect(page).toMatch(/saved on your device only/);
+    expect(page).not.toMatch(/\bgame\b/i);
+    const readme = readFileSync('README.md', 'utf8');
+    expect(readme).toContain(game.site);
+    expect(readme).toMatch(/starting point/);
+    expect(readme).toMatch(/confirm your dope/i);
+    expect(readFileSync('store/listing.md', 'utf8')).toMatch(/DRAFT/);
   });
 
   it('uses relative URLs so it works under any Pages path', () => {

@@ -1,7 +1,7 @@
 {
   "name": "Spotter School",
-  "short_name": "Spotter School",
-  "description": "A mobile-first arcade game.",
+  "short_name": "Spotter",
+  "description": "A ballistic calculator and trainer for precision rifle shooters: your own dope, range estimation through your own reticle, and wind calls, drilled until you know them.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
@@ -10,7 +10,7 @@
   "orientation": "portrait",
   "background_color": "#201018",
   "theme_color": "#201018",
-  "categories": ["games"],
+  "categories": ["education", "sports", "utilities"],
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
