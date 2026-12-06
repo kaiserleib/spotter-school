@@ -33,6 +33,9 @@ export interface Fixture {
   step?: number;
   entry?: string;
   side?: -1 | 1;
+  /** The step is on a turret, standing at `clicks`. */
+  dial?: boolean;
+  clicks?: number;
   phaseT?: number;
   said?: Partial<Said>;
   /** feedback: graded right (the default), or wrong for this cause. */
@@ -95,6 +98,8 @@ export function stageShot(w: World, f: Fixture): void {
   shot.step = f.step ?? 0;
   shot.entry = f.entry ?? '';
   shot.side = f.side ?? 1;
+  shot.dial = f.dial ?? false;
+  shot.clicks = f.clicks ?? 0;
   shot.zoom = q.zoom;
   shot.said = { ...emptySaid(), ...f.said };
   shot.grade = null;

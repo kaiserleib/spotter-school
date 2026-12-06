@@ -46,6 +46,12 @@ export interface World {
   nextId(): EntityId;
   /** Today's day number (local days since the epoch). Injected, so the sim never reads a clock. */
   today: number;
+  /**
+   * The player answers angle steps (`elev`, `windTyped`) on a turret instead of the pad.
+   * Written like `input` (GameScene from the settings, a bot's harness, a test); the shot
+   * module reads it when a step is asked.
+   */
+  turrets: boolean;
   /** The rifle this string is shot with. Read-only for the whole run. */
   rifle: Rifle;
   /** The rifle's trajectory. Read-only. */
@@ -83,6 +89,8 @@ export interface WorldOptions {
   today?: number;
   /** The active rifle profile; copied. Default: `DEFAULT_RIFLE`. */
   rifle?: Rifle;
+  /** Angle steps are dialed on a turret. Default false: the pad. */
+  turrets?: boolean;
 }
 
 export const DEFAULT_SEED = 'seed';
@@ -136,6 +144,8 @@ function createShot(): Shot {
     step: 0,
     entry: '',
     side: 1,
+    dial: false,
+    clicks: 0,
     aimX: 0,
     aimY: 0,
     zoom: 1,
@@ -186,12 +196,14 @@ export function createWorld(opts: WorldOptions = {}): World {
       cmd: null,
       dragX: 0,
       dragY: 0,
+      clicks: 0,
     },
     phase: 'play',
     god: opts.god ?? false,
     run: { seed, score: 0, lives: lesson.maxStrikes, time: 0 },
     nextId: () => ++id,
     today: opts.today ?? 0,
+    turrets: opts.turrets ?? false,
     rifle,
     solver: createSolver(rifle),
     shot: createShot(),

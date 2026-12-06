@@ -12,6 +12,7 @@ import {
   drawPanel,
   drawPipRow,
   drawToggleRow,
+  drawValueRow,
   GAME_VERSION,
   MenuScene,
   pipCount,
@@ -29,6 +30,8 @@ import {
 import { flow } from './flow';
 
 const ROW = 26;
+/** How angles are answered in a string, as the INPUT row says it. */
+export const INPUT_NAMES = { pad: 'PAD', turrets: 'TURRETS' } as const;
 
 export interface SettingsData {
   /** Opened from a string's pause menu: RESET PROGRESS is not offered there. */
@@ -37,7 +40,7 @@ export interface SettingsData {
 
 /** The rows of the settings list, top to bottom. */
 export function settingsRows(inRun: boolean): string[] {
-  const rows = [...SLIDERS.map((d) => d.key as string), 'haptics', 'privacy'];
+  const rows = [...SLIDERS.map((d) => d.key as string), 'haptics', 'input', 'privacy'];
   if (!inRun) rows.push('reset');
   return rows;
 }
@@ -78,7 +81,7 @@ export class SettingsOverlay extends MenuScene {
     for (const id of rows) {
       const it = this.button(id, 16, y, w - 32, 22);
       if (sliderDef(id)) it.slider = true;
-      else if (id === 'haptics') it.adjustable = true;
+      else if (id === 'haptics' || id === 'input') it.adjustable = true;
       items.push(it);
       y += ROW;
     }
@@ -116,6 +119,12 @@ export class SettingsOverlay extends MenuScene {
   }
 
   private toggle(id: string): void {
+    if (id === 'input') {
+      // Read by the string when it asks its next step: a question on screen keeps its keys.
+      updateSettings({ input: getSettings().input === 'turrets' ? 'pad' : 'turrets' });
+      sfx('ui_select');
+      return;
+    }
     if (id !== 'haptics') return;
     const on = !getSettings().haptics;
     updateSettings({ haptics: on });
@@ -193,6 +202,8 @@ export class SettingsOverlay extends MenuScene {
         drawPipRow(r, it, def.label, pipCount(def, s[def.key]), pipTotal(def), o);
       } else if (it.id === 'haptics') {
         drawToggleRow(r, it, 'HAPTICS', s.haptics, o);
+      } else if (it.id === 'input') {
+        drawValueRow(r, it, 'INPUT', INPUT_NAMES[s.input], o);
       } else if (it.id === 'privacy') {
         drawButton(r, it, 'PRIVACY POLICY', { ...o, tone: 'dusk' });
       } else if (it.id === 'reset') {

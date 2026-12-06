@@ -108,7 +108,9 @@ Menu windows are `DUSK.dark` panels with a 1 px `GOLD.dark` border and a 1 px `D
 
 **Pad keys** are `PAPER.base` with `INK` glyphs, a 2 px `PAPER.dark` bottom edge, and move down 1 px when pressed. ENTER / SEND is `RUST.base` with `PAPER.hot` text. A key that does nothing in the current step is dimmed to 40%.
 
-**The entry line** is a `DUSK.outline` strip with the label in `PAPER.dark` and the typed value in `PAPER.hot`, with a blinking 1 px caret.
+**A turret** (`src/ui/turret.ts`, drawn with rects, not sprites, because it turns) stands in the pad's place when an angle is dialed: a drum seen side-on in a `DUSK` housing, 178×91. Top to bottom: a knurled cap in `PLATE` (a groove over half of every click, so the knurling turns with the drum); the scale band in `PAPER` with `INK` ticks (6 px a click, 10 at the halves, 14 at the whole numbers) and 8 px numbers over the whole-number marks; a fixed `DUSK.base` skirt that names the turret and its click in the small font. The drum is shaded as a cylinder lit from the top-left in three flat steps (a lit strip left of centre, the face, a dark strip at each edge), and the scale is projected round it: 4 px to the click at the index, closing up toward the edges, where only the longer marks are kept. The fixed index is `RUST`: a triangle above and below the band at the drum's middle and a 1 px hairline between them, clear of the numbers. Windage numbers carry their side (`L2`, `R1`) and its zero is a 3 px `RUST.base` mark with a `RUST.dark` `0`. Past its travel the scale is blank paper. Dimmed to 40% with its keys when there is nothing to dial. The nudge keys and ZERO are ordinary pad keys with words on them.
+
+**The entry line** is a `DUSK.outline` strip with the label in `PAPER.dark` and the typed value in `PAPER.hot`, with a blinking 1 px caret (no caret while a turret is dialing it).
 
 **The card strip** is `PAPER.base` with `INK` small-font text and a 1 px `PAPER.dark` rule between its two rows; the column for the range the question is about is ringed in `RUST.base`.
 

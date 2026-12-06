@@ -15,6 +15,7 @@ It is a web app first (it installs as a PWA and works offline) and is wrapped fo
 - **The calculator.** Muzzle velocity, ballistic coefficient (G1 or G7), bullet weight, sight height, zero range and the air (temperature, pressure or altitude, humidity) in; drop and 10 mph wind drift in the scope's unit and in inches or centimetres, remaining velocity, energy and time of flight out, for every range step. Imperial or metric.
 - **The dope card.** The same table, compact, on screen and printed through the browser on one sheet sized to cut out for an arm board.
 - **Your scope.** Mil or MOA, first or second focal plane, and five generic reticle patterns: mil-dot, mil hash, mil tree, MOA hash and MOA tree. The view through it is drawn at the screen's full resolution, because you measure with it.
+- **Pad or turrets.** Type an elevation or a wind hold on the number pad, or turn on TURRETS in Settings and dial it: a drum in the pad's place that you swipe, a click at a time (0.1 mil or 0.25 MOA), with a click you can hear and feel.
 - **Up to three rifle profiles**, started from one of four example loads or typed from scratch.
 - **Ten units**, three strings each: your dope near and far, reading the reticle, milling the range to a plate, the wind clock, your own wind, wind calls, the whole shot, and the Match, an endless course of fire against a par time.
 - **Three kinds of string**: card open, card shut but peekable, and a Qualification with the card locked, where three misses end it.
@@ -42,7 +43,7 @@ npm run e2e        # Playwright suite (not while a dev server is running here)
 node tools/pwa/offline-check.mjs   # after a build: serves dist/ from a sub-path, reloads it offline
 ```
 
-Dev pages: `/tools/gallery.html` (palettes, fonts, sprites, reticles, the scope view, Mirage, the dope card, menus, the app icon) and `/tools/audio.html` (sound effects and songs).
+Dev pages: `/tools/gallery.html` (palettes, fonts, sprites, reticles, the scope view, the pad and the turrets, Mirage, the dope card, menus, the app icon) and `/tools/audio.html` (sound effects and songs).
 
 ## Controls
 
@@ -52,6 +53,8 @@ Dev pages: `/tools/gallery.html` (palettes, fonts, sprites, reticles, the scope 
 | Keys | Arrows | `0` to `9`, `.`, `Backspace`, then `Enter` | `L` / `R` | `B` | `Z` | `Esc` / `P` |
 
 On a choice step, `1` to `4` pick an option. `Space` skips a wait.
+
+With INPUT set to TURRETS, elevations and typed wind holds are dialed instead: swipe the drum (to the left turns it up, or to the right on the windage turret), tap `-1 CLICK` / `+1 CLICK` for the last click, ZERO to come back to zero, ENTER to send. On the keys the arrows turn it one click (`Shift` for ten), `L` / `R` are the nudges, and `Backspace` is ZERO. Ranges and reticle readings are still typed.
 
 ## URL flags
 

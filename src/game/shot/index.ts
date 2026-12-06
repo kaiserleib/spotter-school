@@ -3,14 +3,33 @@
 // feedback. Nothing here touches memory, XP or misses: the director hears `questionGraded`.
 import { GRADING, SCOPE_VIEW } from '../../content/grading';
 import { TIMING } from '../../content/timing';
+import { TURRET } from '../../content/turret';
 import { clamp } from '../../engine/math';
 import { roundToClick, toMils } from '../../optics';
 import type { Cmd, Grade, Question, Shot, StepKind } from '../../sim/types';
 import { emptySaid, type System, type World } from '../../sim/world';
 import { editEntry, type EntryOpts } from '../../ui/pad';
 import type { GameModule } from '../module';
+import {
+  clickPitch,
+  clicksPerWhole,
+  crossesMark,
+  dialMax,
+  dialMin,
+  dialText,
+  isDialStep,
+} from './dial';
 import { abandonedGrade, gradeQuestion, impactHits, truthOf, type Impact } from './grade';
 
+export {
+  clickPitch,
+  clicksPerWhole,
+  crossesMark,
+  dialMax,
+  dialMin,
+  dialText,
+  isDialStep,
+} from './dial';
 export { clockValueOf, gradeQuestion, impactHits, truthOf, type Impact } from './grade';
 
 // Typing rules per step (docs/design.md → "Controls"); shared so a key press allocates nothing.
@@ -37,6 +56,54 @@ function clampAim(s: Shot): void {
   s.aimY = clamp(s.aimY, -limit, limit);
 }
 
+/** When each world's turret was last heard, and where it stood then. */
+interface DialSound {
+  at: number;
+  clicks: number;
+}
+const dialSounds = new WeakMap<World, DialSound>();
+
+/** Clears the entry for a step, and stands the turret at zero when the step is dialed. */
+function beginStep(w: World, step: StepKind): void {
+  const s = w.shot;
+  s.dial = w.turrets && isDialStep(step);
+  s.clicks = 0;
+  s.entry = s.dial ? dialText(0, w.rifle.scope.unit) : '';
+  if (s.dial) {
+    s.side = 1;
+    if (step === 'elev') s.dialed = 0;
+  }
+}
+
+/**
+ * Turns the turret `delta` clicks (or back to zero), inside its travel. The entry, the
+ * side and, for elevation, the readout follow, so ENTER submits it exactly as if typed.
+ */
+function turnDial(w: World, step: StepKind, delta: number, zero: boolean): void {
+  const s = w.shot;
+  const unit = w.rifle.scope.unit;
+  const from = s.clicks;
+  const to = zero ? 0 : clamp(from + delta, dialMin(step, unit), dialMax(step, unit));
+  if (to === from) return;
+  s.clicks = to;
+  s.entry = dialText(to, unit);
+  if (step === 'elev') s.dialed = toMils(Number(s.entry), unit);
+  else s.side = to < 0 ? -1 : 1;
+  w.events.emit('entryChanged', { text: s.entry, side: s.side });
+  // A fast spin is many clicks a tick: one is heard per `soundGap`, and it is the heavy
+  // one when a whole-number mark went by since the last click heard.
+  let d = dialSounds.get(w);
+  if (!d) dialSounds.set(w, (d = { at: -Infinity, clicks: from }));
+  const since = w.time - d.at;
+  if (since < TURRET.soundGap - GRADING.eps) return;
+  const heard = since < 2 * TURRET.soundGap + 1 / 60 ? d.clicks : from;
+  d.at = w.time;
+  d.clicks = to;
+  const mark = zero || crossesMark(heard, to, clicksPerWhole(unit));
+  w.events.emit('sfx', { id: mark ? 'turret_mark' : 'turret', pitch: clickPitch(to) });
+  w.events.emit('haptic', { kind: 'light' });
+}
+
 function setPhase(s: Shot, phase: Shot['phase']): void {
   s.phase = phase;
   s.phaseT = 0;
@@ -49,11 +116,11 @@ export function askQuestion(w: World, q: Question): void {
   s.q = q;
   s.truth = truthOf(q, w.solver, w.rifle);
   s.step = 0;
-  s.entry = '';
   s.side = 1;
   s.said = emptySaid();
   s.zoom = q.zoom;
   s.dialed = 0;
+  beginStep(w, q.steps[0] as StepKind);
   s.tof = 0;
   s.aimX = w.rng.range(-SCOPE_VIEW.startOff, SCOPE_VIEW.startOff);
   s.aimY = w.rng.range(-SCOPE_VIEW.startOff, SCOPE_VIEW.startOff);
@@ -149,7 +216,7 @@ function answer(w: World, q: Question, step: StepKind, value: number, last = fal
     return;
   }
   s.step++;
-  s.entry = '';
+  beginStep(w, q.steps[s.step] as StepKind);
   w.events.emit('stepAsked', { step: q.steps[s.step] as StepKind, index: s.step });
 }
 
@@ -222,6 +289,12 @@ function ask(w: World, q: Question): void {
     clampAim(s);
   }
   const cmd = input.cmd;
+  const step = q.steps[s.step] as StepKind;
+  if (s.dial) {
+    // The swipe's clicks, and the nudge keys: `left` is one click down, `right` one up.
+    const turn = input.clicks + (cmd === 'right' ? 1 : cmd === 'left' ? -1 : 0);
+    if (turn !== 0 || cmd === 'back') turnDial(w, step, turn, cmd === 'back');
+  }
   if (cmd === null) return;
   if (cmd === 'zoom') {
     s.zoom = s.zoom === 1 ? 2 : 1;
@@ -230,8 +303,10 @@ function ask(w: World, q: Question): void {
     w.events.emit('sfx', { id: 'zoom' });
     return;
   }
-  const step = q.steps[s.step] as StepKind;
-  if (isTyped(step)) typedStep(w, q, step, cmd);
+  if (s.dial) {
+    // The dial keeps the entry and the side as typing would: the same code takes them.
+    if (cmd === 'enter') typedStep(w, q, step, cmd);
+  } else if (isTyped(step)) typedStep(w, q, step, cmd);
   else if (step === 'windHold') {
     if (cmd !== 'enter') return;
     s.said.wind = s.aimX;

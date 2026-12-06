@@ -39,6 +39,11 @@ export interface ShotProbe {
   steps: string[];
   kind: string;
   entry: string;
+  /** The wind side picked or dialed: -1 left, 1 right. */
+  side: number;
+  /** The step is answered on a turret, standing `clicks` from zero (signed). */
+  dial: boolean;
+  clicks: number;
   zoom: number;
   aimX: number;
   aimY: number;
@@ -227,6 +232,9 @@ export function shot(page: Page): Promise<ShotProbe> {
       phase: string;
       step: number;
       entry: string;
+      side: number;
+      dial: boolean;
+      clicks: number;
       zoom: number;
       aimX: number;
       aimY: number;
@@ -249,6 +257,9 @@ export function shot(page: Page): Promise<ShotProbe> {
       steps: s.q ? [...s.q.steps] : [],
       kind: s.q?.kind ?? '',
       entry: s.entry,
+      side: s.side,
+      dial: s.dial,
+      clicks: s.clicks,
       zoom: s.zoom,
       aimX: s.aimX,
       aimY: s.aimY,
@@ -381,6 +392,88 @@ export async function aimAt(page: Page, x: number, y: number, tol = 0.02): Promi
   throw new Error(`aim (${s.aimX.toFixed(3)}, ${s.aimY.toFixed(3)}) never reached (${x}, ${y})`);
 }
 
+// --- The turrets ---
+
+/** `__game.turret()`: the turret in the pad's place, CSS px. */
+export interface TurretProbe {
+  kind: 'elev' | 'wind';
+  live: boolean;
+  clicks: number;
+  cssX: number;
+  cssY: number;
+  cssW: number;
+  cssH: number;
+  cssPerClick: number;
+}
+
+export function turretProbe(page: Page): Promise<TurretProbe | null> {
+  return page.evaluate(() =>
+    (window as unknown as { __game: { turret(): TurretProbe | null } }).__game.turret(),
+  );
+}
+
+/** Waits until the sim has run `n` more ticks. */
+export async function waitTicks(page: Page, n: number): Promise<void> {
+  const from = (await world(page)).tick;
+  await expect
+    .poll(async () => (await world(page)).tick, { message: 'ticks' })
+    .toBeGreaterThan(from + n);
+}
+
+/**
+ * One swipe of a finger across the drum, worth `clicks` (+ = up, or right on the windage
+ * turret: the finger goes LEFT, and the scale follows it). The finger rests before it
+ * lifts, so the drum is not left spinning; `flick` lifts it in mid-swipe instead.
+ */
+export async function swipeTurret(page: Page, clicks: number, flick = false): Promise<void> {
+  const t = await turretProbe(page);
+  if (!t?.live) throw new Error('no turret to swipe');
+  // Half a click over: the swipe ends in the middle of a click, not on its edge.
+  const dx = -Math.sign(clicks) * (Math.abs(clicks) + 0.5) * t.cssPerClick;
+  if (Math.abs(dx) > t.cssW * 0.9) throw new Error(`a swipe of ${clicks} clicks leaves the drum`);
+  const x0 = t.cssX - dx / 2;
+  const steps = Math.max(4, Math.ceil(Math.abs(dx) / 10));
+  const cdp = await page.context().newCDPSession(page);
+  const at = (k: number): { x: number; y: number }[] => [{ x: x0 + (dx * k) / steps, y: t.cssY }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+  for (let k = 1; k <= steps; k++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(k) });
+  }
+  if (!flick) await waitTicks(page, 12);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+  await waitTicks(page, 3);
+}
+
+/**
+ * Turns the turret on show to `clicks` by touch: swipes across the drum for the distance,
+ * then the nudge keys for the last click or two.
+ */
+export async function dialTo(page: Page, clicks: number): Promise<void> {
+  for (let i = 0; i < 40; i++) {
+    const t = await turretProbe(page);
+    if (!t?.live) throw new Error('no turret to dial');
+    const left = clicks - t.clicks;
+    if (left === 0) return;
+    if (Math.abs(left) <= 2) {
+      await tapKey(page, left > 0 ? 'right' : 'left');
+      await expect
+        .poll(async () => (await turretProbe(page))?.clicks, { message: 'a nudge' })
+        .toBe(t.clicks + Math.sign(left));
+    } else {
+      // At most most of the drum's width in one swipe.
+      const most = Math.floor((t.cssW * 0.8) / t.cssPerClick) - 1;
+      await swipeTurret(page, Math.sign(left) * Math.min(Math.abs(left), most));
+    }
+  }
+  throw new Error(`the turret never reached ${clicks} clicks`);
+}
+
+/** The clicks that read an angle in mils on the scope's turret (0.1 mil or 0.25 MOA), unsigned. */
+export function clicksFor(mils: number, unit: string): number {
+  return Math.round(Number(angleText(Math.abs(mils), unit)) / (unit === 'mil' ? 0.1 : 0.25));
+}
+
 // --- Answering ---
 
 const MIL_PER_MOA = 0.29089;
@@ -415,7 +508,20 @@ export async function answerStep(page: Page, s: ShotProbe): Promise<void> {
   const t = s.truth;
   switch (step) {
     case 'elev':
-      await tapEntry(page, angleText(t.elev, s.unit));
+      if (s.dial) {
+        await dialTo(page, clicksFor(t.elev, s.unit));
+        await tapKey(page, 'enter');
+      } else await tapEntry(page, angleText(t.elev, s.unit));
+      break;
+    case 'windTyped':
+      if (s.dial) {
+        await dialTo(page, Math.sign(t.wind) * clicksFor(t.wind, s.unit));
+      } else {
+        await typeEntry(page, angleText(Math.abs(t.wind), s.unit));
+        // The L/R key flips the side; the pad starts on the right.
+        if (t.wind < 0) await tapKey(page, 'left');
+      }
+      await tapKey(page, 'enter');
       break;
     case 'range':
       await tapEntry(page, String(Math.round(t.range)));

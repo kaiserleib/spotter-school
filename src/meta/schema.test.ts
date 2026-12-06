@@ -98,6 +98,22 @@ describe('normalize', () => {
     expect(s).not.toHaveProperty('stickRadiusScale');
   });
 
+  it('keeps the input style, and puts anything else (and saves from before it) on the pad', () => {
+    expect(DEFAULT_SETTINGS.input).toBe('pad');
+    expect(normalize({ settings: { input: 'turrets' } }).settings.input).toBe('turrets');
+    expect(normalize({ settings: { input: 'pad' } }).settings.input).toBe('pad');
+    // An older save has no such field.
+    expect(normalize({ settings: { musicVolume: 0.2, haptics: false } }).settings.input).toBe(
+      'pad',
+    );
+    for (const bad of ['dial', 'TURRETS', 1, true, null, ['turrets'], {}]) {
+      expect(normalize({ settings: { input: bad } }).settings.input, String(bad)).toBe('pad');
+    }
+    // It survives a round trip with the rest.
+    const s = normalize({ settings: { input: 'turrets', sfxVolume: 0.4 } });
+    expect(normalize(JSON.parse(JSON.stringify(s))).settings).toEqual(s.settings);
+  });
+
   it('pads, cuts and clamps memory', () => {
     const m = normalizeMemory({
       strength: [9, -1, 2.7, 'x', null],

@@ -6,9 +6,11 @@
 // `learnerBot` is a simulated student: it knows an item only some of the time, learns from
 // every shot and forgets by the day (docs/design.md → "Bots and balance").
 import { CLOCK_VALUE_NAMES, SCOPE_VIEW } from '../../src/content/grading';
+import { CLICK } from '../../src/content/reticles';
 import { ITEM_COUNT, ITEMS, type ItemKind } from '../../src/content/items';
 import { TIMING } from '../../src/content/timing';
 import { createRng, type Rng } from '../../src/engine/rng';
+import { dialMax, dialMin } from '../../src/game/shot';
 import { formatAngle, roundToClick } from '../../src/optics';
 import type { Cmd, Question, Shot, StepKind } from '../../src/sim/types';
 import type { World } from '../../src/sim/world';
@@ -27,6 +29,7 @@ function clearInput(w: World): void {
   w.input.cmd = null;
   w.input.dragX = 0;
   w.input.dragY = 0;
+  w.input.clicks = 0;
 }
 
 /** Never presses anything: proves nothing crashes with no input. */
@@ -94,6 +97,8 @@ export const DEFAULT_REACT_TICKS = 20;
 export const AIM_CLOSE = 0.02;
 /** The fastest a bot drags the view, logical px per tick. */
 const DRAG_PX = 6;
+/** The fastest a bot spins a turret, clicks per tick: a brisk swipe. */
+export const SPIN_CLICKS = 3;
 
 /** What a bot means to answer the step on show with. */
 interface Answer {
@@ -175,6 +180,23 @@ function typeToward(s: Shot, want: Answer): Cmd {
   return 'enter';
 }
 
+/**
+ * The same answer on a turret (`shot.dial`): spins it towards the clicks that read `want`,
+ * then `enter`. An answer past the turret's travel is entered at the stop.
+ */
+function dialToward(w: World, step: StepKind, want: Answer): void {
+  const s = w.shot;
+  const unit = w.rifle.scope.unit;
+  const clicks = Math.round(Number(want.text) / CLICK[unit]);
+  const to = Math.max(
+    dialMin(step, unit),
+    Math.min(dialMax(step, unit), want.side < 0 ? -clicks : clicks),
+  );
+  const turn = Math.max(-SPIN_CLICKS, Math.min(SPIN_CLICKS, to - s.clicks));
+  if (turn === 0) w.input.cmd = 'enter';
+  else w.input.clicks = turn;
+}
+
 /** Drags the view towards the hold; `enter` once it is laid. */
 function layToward(w: World, want: Answer): void {
   const s = w.shot;
@@ -232,7 +254,8 @@ function answerer(name: string, god: boolean, reactTicks: number, plan: Plan): B
         return;
       }
       plan(w, step, want);
-      if (isTyped(step)) w.input.cmd = typeToward(s, want);
+      if (s.dial) dialToward(w, step, want);
+      else if (isTyped(step)) w.input.cmd = typeToward(s, want);
       else if (step === 'windHold') layToward(w, want);
       else w.input.cmd = want.opt;
     },
@@ -525,7 +548,8 @@ export function learnerBot(skill: BotSkill, opts: LearnerOptions = {}): LearnerB
           return;
         }
       }
-      if (isTyped(step)) {
+      if (s.dial) dialToward(w, step, want);
+      else if (isTyped(step)) {
         if (!opts.hurry && read > 0) {
           read--;
           return;
