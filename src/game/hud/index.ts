@@ -1,4 +1,4 @@
-import { STAGE } from '../../content/course';
+import { LESSON_TARGETS, STAGE } from '../../content/course';
 import type { Layout } from '../../engine/display';
 import { createRng, type Rng } from '../../engine/rng';
 import { measure } from '../../gfx/font';
@@ -119,9 +119,15 @@ const states = new WeakMap<World, HudState>();
 export function barFraction(w: World): number {
   const l = w.lesson;
   const match = l.spec.kind === 'match';
-  const of = match ? STAGE.shots : l.spec.target;
+  // Cold Bore: items got right of items planned, since a missed one comes round again.
+  const review = l.spec.kind === 'review';
+  const of = match
+    ? STAGE.shots
+    : review
+      ? Math.min(l.spec.items.length, LESSON_TARGETS.reviewMax)
+      : l.spec.target;
   if (of <= 0) return 0;
-  const f = (match ? l.stage.shots : l.shots) / of;
+  const f = (match ? l.stage.shots : review ? l.cleared : l.shots) / of;
   return f < 0 ? 0 : f > 1 ? 1 : f;
 }
 

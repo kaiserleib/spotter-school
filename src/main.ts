@@ -5,7 +5,9 @@ import { DebugOverlay } from './debug/overlay';
 import { Display } from './engine/display';
 import { Loop } from './engine/loop';
 import { SceneManager } from './engine/scene';
+import { SCOPE_VIEW } from './content/grading';
 import { hudLayout, setHudViewport } from './game/hud';
+import { padMode } from './game/pad';
 import { CanvasRenderer } from './gfx/canvasRenderer';
 import { setHitstopSink } from './gfx/fx';
 import { attachInput, input } from './input';
@@ -14,6 +16,7 @@ import { platform, requestPersistentStorage } from './platform';
 import { registerServiceWorker, selectPlatform } from './platform/select';
 import { flow, initFlow } from './scenes/flow';
 import { GameScene } from './scenes/GameScene';
+import type { World } from './sim/world';
 import { applySettings, bindWasdNav, isUiScene, MenuScene, setMinHitSize } from './ui';
 
 const canvas = document.getElementById('game');
@@ -84,6 +87,34 @@ if (import.meta.env.DEV) {
       const l = display.layout;
       const hit = hudLayout().pauseHit;
       return { cssX: css(hit.x + hit.w / 2, l.destX), cssY: css(hit.y + hit.h / 2, l.destY) };
+    },
+    /** The pad's keys as they stand: the command each gives, whether it is live, and where to tap. */
+    keys: () => {
+      const w = currentWorld();
+      if (!w) return [];
+      const l = display.layout;
+      const top = hudLayout().pfTop;
+      const m = padMode(w);
+      return m.keys.map((k) => ({
+        cmd: k.cmd,
+        live: m.live.has(k.cmd),
+        cssX: css(k.x + k.w / 2, l.destX),
+        cssY: css(top + k.y + k.h / 2, l.destY),
+      }));
+    },
+    /** The scope's centre, and how many CSS px a mil of the image is at the present power. */
+    scope: () => {
+      const l = display.layout;
+      const zoom = currentWorld()?.shot.zoom ?? 1;
+      return {
+        cssX: css(SCOPE_VIEW.cx, l.destX),
+        cssY: css(hudLayout().pfTop + SCOPE_VIEW.cy, l.destY),
+        cssPerMil: (SCOPE_VIEW.pxPerMil * zoom * l.scale) / l.dpr,
+      };
+    },
+    /** Puts `fn` on the controls (it writes `world.input` before every tick); null takes it off. */
+    drive: (fn: ((w: World) => void) | null) => {
+      GameScene.driver = fn;
     },
   };
 }

@@ -7,7 +7,6 @@ import {
   INK,
   OKAY,
   PAPER,
-  PINK,
   PLATE,
   RUST,
   SKY,
@@ -16,21 +15,6 @@ import {
 import { defineSprite } from '../gfx/sprite';
 import { rampPal } from './grid';
 import { at, erode, mask, render } from './kit';
-
-// Still drawn by the scaffold's HUD and the app-icon stand-in until T18 and T25 replace them.
-defineSprite('icon_life', {
-  palette: rampPal(PINK, WHITE),
-  frames: [
-    `
-    .oo.oo.
-    olhobbo
-    ohlbbbo
-    obbbbdo
-    .obbdo.
-    ..odo..
-    ...o...`,
-  ],
-});
 
 defineSprite('icon_pause', {
   palette: rampPal(CHROME, WHITE),

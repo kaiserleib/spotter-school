@@ -13,14 +13,19 @@ import { EVENT_TYPES } from './sim/harness';
 
 const SPRITE_PREFIXES = ['mirage', 'plate', 'patch', 'range', 'key', 'mark', 'icon', 'ui', 'fx'];
 
-// While the game is being built in waves, events and sounds land before the code that
-// uses them. With this on, "nothing emits it yet" and "nothing plays it yet" pass.
-// The integration ticket (T24) turns it off and fills in the exact lists below.
-const BUILDING = true;
-
-// Sprites drawn by one ticket and defined by another in the same wave (T09 draws these by
-// id; T05 defines them). Excused only while BUILDING: drawing code skips a missing sprite.
-const SPRITES_PENDING: readonly string[] = [];
+// Events nothing emits, and events nothing in `src` listens to, each with its reason. The
+// audit fails on any other: an event with no emitter or no listener is a dropped wire.
+const UNEMITTED: string[] = [
+  // Nothing in a string freezes the frame (a shot's weight is its flight); fx still listens.
+  'hitstop',
+  // GameScene pauses from the HUD button and Esc / P itself; the event stays as the way a
+  // tool or a module asks for the pause menu (GameScene listens).
+  'pauseRequested',
+];
+const SILENT: string[] = [
+  // Progress for tools and logs: the HUD reads `world.lesson` instead.
+  'lessonProgress',
+];
 
 function sources(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -47,13 +52,12 @@ describe('id audit', () => {
     expect(keys.length).toBeGreaterThan(5);
     const emitted = new Set(matches(/\bemit\(\s*'([a-zA-Z]+)'/g));
     const heard = new Set(matches(/\bon\(\s*'([a-zA-Z]+)'/g));
-    if (BUILDING) return;
     // Emitted by nobody on purpose.
-    const unemitted: string[] = [];
-    expect(keys.filter((k) => !emitted.has(k)).sort()).toEqual(unemitted.sort());
-    // Heard by nobody on purpose: a marker for tools and tests.
-    const silent: string[] = [];
-    expect(keys.filter((k) => !heard.has(k)).sort()).toEqual(silent.sort());
+    const unemitted: string[] = UNEMITTED;
+    expect(keys.filter((k) => !emitted.has(k)).sort()).toEqual([...unemitted].sort());
+    // Heard by nobody on purpose.
+    const silent: string[] = SILENT;
+    expect(keys.filter((k) => !heard.has(k)).sort()).toEqual([...silent].sort());
   });
 
   it('the sim harness logs every event', () => {
@@ -68,10 +72,12 @@ describe('id audit', () => {
       ...matches(/emit\(\s*'sfx',\s*\{\s*id:[^}]*?:\s*'([a-z_]+)'/g),
       ...matches(/\bsfx\('([a-z_]+)'\)/g),
       ...matches(/\bplaySfx\('([a-z_]+)'/g),
+      // Payloads built once and emitted by name (`emit('sfx', SFX_CEASE)`).
+      ...matches(/\bSFX_[A-Z_]+ = Object\.freeze\(\{\s*id:\s*'([a-z_]+)'/g),
     ]);
     const known = new Set<string>(SFX_IDS);
     expect([...used].filter((id) => !known.has(id))).toEqual([]);
-    if (!BUILDING) expect(SFX_IDS.filter((id) => !used.has(id))).toEqual([]);
+    expect(SFX_IDS.filter((id) => !used.has(id))).toEqual([]);
   });
 
   it('every song requested exists', () => {
@@ -91,6 +97,6 @@ describe('id audit', () => {
     // Anything that looks like a sprite id is either a sprite or a sound.
     const sounds = new Set<string>(SFX_IDS);
     const missing = [...ids].filter((id) => !hasSprite(id) && !sounds.has(id));
-    expect(missing.filter((id) => !SPRITES_PENDING.includes(id))).toEqual([]);
+    expect(missing).toEqual([]);
   });
 });

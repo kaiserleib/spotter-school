@@ -59,17 +59,30 @@ describe('applyGrade: right with credit', () => {
     expect(SRS.intervalDays).toEqual([0, 0, 1, 3, 7, 21]);
     const m = createMemory();
     const dues: number[] = [];
+    let day = TODAY;
     for (let s = 0; s < SRS.maxStrength; s++) {
-      applyGrade(m, ITEM, true, true, TODAY);
-      dues.push(m.due[ITEM]! - TODAY);
+      applyGrade(m, ITEM, true, true, day);
+      dues.push(m.due[ITEM]! - day);
+      // Answered next on the day it comes due.
+      day = m.due[ITEM]!;
     }
     expect(dues).toEqual([0, 1, 3, 7, 21]);
+    expect(m.strength[ITEM]).toBe(SRS.maxStrength);
   });
 
-  it('goes up whether or not the item was due', () => {
+  it('goes up only when the item was due: right again too soon proves nothing', () => {
     const m = memoryWith(2, TODAY + 1);
-    expect(applyGrade(m, ITEM, true, true, TODAY)).toEqual({ from: 2, to: 3 });
-    expect(m.due[ITEM]).toBe(TODAY + SRS.intervalDays[3]!);
+    expect(applyGrade(m, ITEM, true, true, TODAY)).toEqual({ from: 2, to: 2 });
+    expect(m.due[ITEM]).toBe(TODAY + 1);
+    expect(applyGrade(m, ITEM, true, true, TODAY + 1)).toEqual({ from: 2, to: 3 });
+    expect(m.due[ITEM]).toBe(TODAY + 1 + SRS.intervalDays[3]!);
+  });
+
+  it('a new item climbs to 2 in one day, and no further', () => {
+    const m = createMemory();
+    for (let i = 0; i < 5; i++) applyGrade(m, ITEM, true, true, TODAY);
+    expect(m.strength[ITEM]).toBe(2);
+    expect(m.due[ITEM]).toBe(TODAY + SRS.intervalDays[2]!);
   });
 
   it('mastered stays mastered and the long interval starts again', () => {
@@ -458,13 +471,16 @@ describe('coldBorePlan', () => {
     expect(new Set(plan.items).size).toBe(plan.items.length);
   });
 
-  it('caps the target at reviewMax but keeps every due item in the pool', () => {
+  it('with more due than a string holds, plans reviewMax of them: the longest overdue', () => {
     const m = createMemory();
     for (let i = 0; i < ITEM_COUNT; i++) learn(m, i, 2, TODAY);
     const passed = [1, 2, 3, 4];
+    expect(dueCount(m, passed, TODAY)).toBeGreaterThan(MAX);
+    const late = coldBorePlan(m, passed, TODAY).items.at(-1) as number;
+    m.due[late] = TODAY - 9;
     const plan = coldBorePlan(m, passed, TODAY);
-    expect(plan.items.length).toBeGreaterThan(MAX);
-    expect(plan.items).toHaveLength(dueCount(m, passed, TODAY));
+    expect(plan.items).toHaveLength(MAX);
+    expect(plan.items[0]).toBe(late);
     expect(plan.target).toBe(MAX);
   });
 

@@ -372,8 +372,6 @@ export const SFX = {
   // --- Menus (used by src/ui). ---
   ui_move: [{ wave: 'triangle', freq: 880, attack: 0.002, decay: 0.04, vol: 0.16 }],
   ui_select: UI_SELECT,
-  // The scaffold's name for `ui_select`, which src/ui and src/scenes still play.
-  ui_confirm: UI_SELECT,
   ui_back: [
     {
       wave: 'triangle',

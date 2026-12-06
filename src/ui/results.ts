@@ -104,10 +104,10 @@ const TITLES: Readonly<Record<Outcome, string>> = {
 const FLAWLESS_SHOTS = 12;
 
 /**
- * The bonuses inside `result.xp`, one line each. The director adds all but the first of
- * the day into the string's own XP without saying which, so they are worked out again
- * here from the summary; if they come to more than the string earned, only the one the
- * save reports is shown rather than numbers that don't add up.
+ * The bonuses inside `result.xp`, one line each: the parts the director reports in the
+ * summary, then the save's first-of-the-day. A summary without the parts (an older one)
+ * has them worked out again from the rules, and shown only if they fit inside the
+ * string's XP.
  */
 export function bonusLines(d: ResultsInput, kind: LessonKind): string[] {
   const s = d.summary;
@@ -118,11 +118,21 @@ export function bonusLines(d: ResultsInput, kind: LessonKind): string[] {
     out.push(`+${xp} ${label}`);
     sum += xp;
   };
+  const first = d.result.bonus > 0 ? [`+${d.result.bonus} FIRST TODAY`] : [];
+  const b = s.bonuses;
+  if (b) {
+    add(true, b.done, 'DONE');
+    add(true, b.passed, 'QUALIFIED');
+    add(true, b.flawless, 'NO MISSES');
+    add(true, b.coldBore, 'COLD BORE HIT');
+    const n = b.cleanStages;
+    add(n > 0, n * XP.cleanStage, n === 1 ? 'CLEAN STAGE' : `${n} CLEAN STAGES`);
+    return [...out, ...first];
+  }
   add(s.completed, XP.lessonDone, 'DONE');
   add(s.completed && kind === 'test', XP.testPassed, 'QUALIFIED');
   add(s.completed && s.shots >= FLAWLESS_SHOTS && s.hits >= s.shots, XP.flawless, 'NO MISSES');
   add(kind === 'review' && s.coldBore === true, XP.coldBore, 'COLD BORE HIT');
-  const first = d.result.bonus > 0 ? [`+${d.result.bonus} FIRST TODAY`] : [];
   return sum <= s.xp ? [...out, ...first] : first;
 }
 

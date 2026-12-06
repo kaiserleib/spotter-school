@@ -75,7 +75,7 @@ export function renderScene(margin = 0): PixelBuffer {
     if (margin > 0) put(img, (x * 5) % size, (y * 7) % margin, rgb(DUSK.base));
   }
   // STAND-IN until the deploy ticket composes the real icon (docs/art-direction.md → App icon).
-  blit(img, spritePixels('icon_life'), margin + 11, margin + 11, 6);
+  blit(img, spritePixels('plate_ipsc'), margin + 8, margin + 8, 3);
   return img;
 }
 

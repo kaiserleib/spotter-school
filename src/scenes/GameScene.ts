@@ -27,6 +27,9 @@ export interface GameSceneData {
 }
 
 /** Arrow keys nudge the view: the drag they stand for, in steps of `SCOPE_VIEW.nudge`. */
+/** Presses kept for the ticks to come: more than anyone types between two frames. */
+const CMD_QUEUE = 16;
+
 const NUDGES: Readonly<Record<string, readonly [number, number]>> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
@@ -43,14 +46,25 @@ const NUDGES: Readonly<Record<string, readonly [number, number]>> = {
 export class GameScene implements Scene {
   /** The lesson in progress, also while an overlay is on top of it (dev hooks, lifecycle). */
   static current: GameScene | null = null;
+  /**
+   * Dev tools put a bot on the controls with this (`__game.drive`): called before every
+   * tick in place of the player's presses, to write `world.input` the way a sim bot does.
+   * It outlives the scene, so a retry is driven too.
+   */
+  static driver: ((w: World) => void) | null = null;
   private game: Game | null = null;
   private data: GameSceneData = {};
   private detachAudio: (() => void) | null = null;
   private detachKeys: (() => void) | null = null;
   // Requests are acted on after the tick's systems, never mid-tick.
   private pauseWanted = false;
-  /** The press waiting for the next tick. One per tick: a second press replaces it. */
-  private cmd: Cmd | null = null;
+  /**
+   * Presses waiting for the sim, which takes one per tick: a ring, so fast typing at a low
+   * frame rate loses nothing. A press that finds it full is dropped.
+   */
+  private readonly cmds: (Cmd | null)[] = new Array<Cmd | null>(CMD_QUEUE).fill(null);
+  private cmdHead = 0;
+  private cmdCount = 0;
   /** A drag on the scope: the pointer's last position, and what has moved since the last tick. */
   private dragging = false;
   private lastX = 0;
@@ -94,7 +108,8 @@ export class GameScene implements Scene {
     GameScene.current = this;
     this.detachAudio = attachAudio(w.events);
     this.pauseWanted = false;
-    this.cmd = null;
+    this.cmdHead = 0;
+    this.cmdCount = 0;
     this.dragging = false;
     this.dragX = 0;
     this.dragY = 0;
@@ -206,7 +221,21 @@ export class GameScene implements Scene {
       return;
     }
     const c = cmdAt(w, e.x, y);
-    if (c) this.cmd = c;
+    if (c) this.push(c);
+  }
+
+  private push(c: Cmd): void {
+    if (this.cmdCount >= CMD_QUEUE) return;
+    this.cmds[(this.cmdHead + this.cmdCount) % CMD_QUEUE] = c;
+    this.cmdCount++;
+  }
+
+  private shift(): Cmd | null {
+    if (this.cmdCount === 0) return null;
+    const c = this.cmds[this.cmdHead] ?? null;
+    this.cmdHead = (this.cmdHead + 1) % CMD_QUEUE;
+    this.cmdCount--;
+    return c;
   }
 
   private bindKeys(): () => void {
@@ -222,7 +251,7 @@ export class GameScene implements Scene {
       }
       const w = this.world;
       const c = w && !this.recorded ? cmdForKeyIn(w, e.code) : null;
-      if (c) this.cmd = c;
+      if (c) this.push(c);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -233,10 +262,10 @@ export class GameScene implements Scene {
     if (!game) return;
     // There is no input module in this game: the scene hands the press to the sim.
     const inp = game.world.input;
-    inp.cmd = this.cmd;
+    inp.cmd = this.shift();
     inp.dragX = this.dragX;
     inp.dragY = this.dragY;
-    this.cmd = null;
+    if (GameScene.driver && !this.recorded) GameScene.driver(game.world);
     this.dragX = 0;
     this.dragY = 0;
     if (input.consumePause()) this.pauseWanted = true;

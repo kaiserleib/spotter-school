@@ -162,6 +162,7 @@ function createLesson(spec: LessonSpec): Lesson {
     ceasedFire: false,
     stage: { n: 0, shots: 0, hits: 0, timeLeft: 0 },
     coldBore: null,
+    cleared: 0,
   };
 }
 

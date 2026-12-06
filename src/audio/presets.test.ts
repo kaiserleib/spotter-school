@@ -26,10 +26,6 @@ function designIds(): string[] {
   return rows.flatMap((row) => [...row.split('|')[1]!.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]!));
 }
 
-// The scaffold's menus play `ui_confirm`; the design calls it `ui_select`. Both exist
-// until the menus are renamed (see tickets/T07-sfx.md, Notes).
-const ALIASES = ['ui_confirm'];
-
 /** The most the voices of a preset can add up to at any moment, envelopes at their peaks. */
 function peak(p: SfxPreset): number {
   let most = 0;
@@ -54,13 +50,11 @@ describe('sfx presets', () => {
     expect(design.length).toBeGreaterThan(20);
     expect(design).toContain('steel');
     expect(design.filter((id) => !SFX_IDS.includes(id as never))).toEqual([]);
-    expect(SFX_IDS.filter((id) => !design.includes(id) && !ALIASES.includes(id))).toEqual([]);
+    expect(SFX_IDS.filter((id) => !design.includes(id))).toEqual([]);
   });
 
   it('include the menu sounds src/ui plays', () => {
-    for (const id of ['ui_move', 'ui_confirm', 'ui_select', 'ui_back'])
-      expect(SFX_IDS).toContain(id);
-    expect(presets.ui_confirm).toBe(presets.ui_select);
+    for (const id of ['ui_move', 'ui_select', 'ui_back']) expect(SFX_IDS).toContain(id);
   });
 
   it('have valid voices', () => {

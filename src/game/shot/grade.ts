@@ -94,8 +94,10 @@ export function gradeQuestion(
       break;
     case 'whole': {
       const rangeOk = within(said.range, truth.range, GRADING.rangeFrac * truth.range);
-      const side = wrongSide(truth, said);
-      const callOk = !side && within(said.wind, truth.wind, callTolerance(truth));
+      const callOk = within(said.wind, truth.wind, callTolerance(truth));
+      // A light wind's hold can sit a hair across the centre line and still be inside the
+      // tolerance: that is not the wrong side.
+      const side = !callOk && wrongSide(truth, said);
       // Item 0 is the milling item, item 1 the call item; each is graded on its own
       // part, whatever the bullet did.
       items = itemGrades(q, (i) => (i === 0 ? rangeOk : callOk));

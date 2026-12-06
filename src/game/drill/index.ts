@@ -280,12 +280,54 @@ export function wholeQuestion(
     range = FAIR_FALLBACK.range;
   }
   const wind = calledWind(call, system, rng);
+  // A hold has to be laid inside the view: a weak load in a gale at distance is eased off.
+  const perUnit = Math.abs(windHold(solver, range, 1, wind.clock));
+  if (perUnit * wind.speed > GRADING.holdMax) {
+    wind.speed = Math.max(1, Math.floor(GRADING.holdMax / perUnit));
+  }
   return plateQuestion('whole', [mill.id, call.id], plate, range, wind, 'h', system);
 }
 
-/** A shot of the Match: any milling item with any call item. */
-export function matchQuestion(solver: Solver, rng: Rng): Question {
-  const mill = rng.pick(MILL_ITEMS);
+/**
+ * The share of a milling item's ranges that make a fair whole shot for this rifle, 0..1.
+ * Walks the item's band, so it allocates: once per string, never per shot.
+ */
+export function fairShare(millItemId: number, solver: Solver): number {
+  const mill = itemOf(millItemId, 'mill');
+  const system = solver.rifle.system;
+  const b = band(mill.band);
+  const plate = plateById(mill.plate ?? 'ipsc');
+  const size = plate.h[system];
+  const lo = stepLo(size, b[1], system);
+  const hi = stepHi(size, b[0], system);
+  let fair = 0;
+  let of = 0;
+  for (let i = lo; i <= hi; i++) {
+    const range = i * RANGE_STEP;
+    // `drawRange` keeps whole shots off the card's hundreds.
+    if (range % 100 === 0 && hi > lo) continue;
+    of++;
+    if (isFairWhole(plate, range, solver)) fair++;
+  }
+  return of > 0 ? fair / of : 0;
+}
+
+/**
+ * The milling items worth asking as a whole shot with this rifle: those whose ranges are
+ * fair at least `GRADING.fairShareMin` of the time, so `wholeQuestion` all but never falls
+ * back. Every milling item when none qualifies (a rifle too weak for any of it).
+ */
+export function fairMillItems(solver: Solver): number[] {
+  const out = MILL_ITEMS.filter((id) => fairShare(id, solver) >= GRADING.fairShareMin);
+  return out.length > 0 ? out : MILL_ITEMS.slice();
+}
+
+/**
+ * A shot of the Match: any milling item with any call item. `mills` narrows the plates
+ * (the director passes `fairMillItems`, worked out once for the string).
+ */
+export function matchQuestion(solver: Solver, rng: Rng, mills?: readonly number[]): Question {
+  const mill = rng.pick(mills && mills.length > 0 ? mills : MILL_ITEMS);
   const call = rng.pick(CALL_ITEMS);
   return wholeQuestion(mill, call, solver, rng);
 }

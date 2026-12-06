@@ -3,12 +3,14 @@
 // tools/autopilot.mjs import it to play the game), so it must stay free of Node and Vitest
 // imports. Keep the exported shape: `Bot`, `idleBot`, `dopeBot`, `godBot`, `SKILLS`.
 //
-// The learner bots (a player who knows an item only some of the time) are the integration
-// ticket's (T24); `SKILLS` is here for them and for the reaction times.
-import { SCOPE_VIEW } from '../../src/content/grading';
+// `learnerBot` is a simulated student: it knows an item only some of the time, learns from
+// every shot and forgets by the day (docs/design.md → "Bots and balance").
+import { CLOCK_VALUE_NAMES, SCOPE_VIEW } from '../../src/content/grading';
+import { ITEM_COUNT, ITEMS, type ItemKind } from '../../src/content/items';
 import { TIMING } from '../../src/content/timing';
-import { formatAngle } from '../../src/optics';
-import type { Cmd, Shot, StepKind } from '../../src/sim/types';
+import { createRng, type Rng } from '../../src/engine/rng';
+import { formatAngle, roundToClick } from '../../src/optics';
+import type { Cmd, Question, Shot, StepKind } from '../../src/sim/types';
 import type { World } from '../../src/sim/world';
 
 export interface Bot {
@@ -48,12 +50,40 @@ export interface BotSkill {
   learn: number;
   /** Fraction of that knowledge lost per day away. */
   forget: number;
+  /** Chance of fumbling an answer it knows: a misread hash, a slip of arithmetic, a fat thumb. */
+  slip: number;
+  /** How finely it reads the reticle, mils either way: milling and laying a hold are never exact. */
+  readNoise: number;
 }
 
 export const SKILLS = {
-  novice: { name: 'novice', reactTicks: 120, prior: 0.35, learn: 0.25, forget: 0.12 },
-  typical: { name: 'typical', reactTicks: 90, prior: 0.55, learn: 0.4, forget: 0.06 },
-  expert: { name: 'expert', reactTicks: 45, prior: 0.85, learn: 0.6, forget: 0.02 },
+  novice: {
+    name: 'novice',
+    reactTicks: 120,
+    prior: 0.3,
+    learn: 0.2,
+    forget: 0.12,
+    slip: 0.1,
+    readNoise: 0.06,
+  },
+  typical: {
+    name: 'typical',
+    reactTicks: 90,
+    prior: 0.5,
+    learn: 0.26,
+    forget: 0.06,
+    slip: 0.08,
+    readNoise: 0.04,
+  },
+  expert: {
+    name: 'expert',
+    reactTicks: 45,
+    prior: 0.85,
+    learn: 0.6,
+    forget: 0.02,
+    slip: 0.02,
+    readNoise: 0.02,
+  },
 } as const satisfies Record<string, BotSkill>;
 
 export type SkillId = keyof typeof SKILLS;
@@ -230,4 +260,293 @@ export function godBot(react?: number | Pick<BotSkill, 'reactTicks'>): Bot {
 /** Answers every step wrongly. */
 export function wrongBot(react?: number | Pick<BotSkill, 'reactTicks'>): Bot {
   return answerer('wrong', false, ticksOf(react), wrongPlan);
+}
+
+// --- The learner: a simulated student (docs/design.md → "Bots and balance") ---
+
+/** How the student model answers and learns. Bot-side numbers, not game tunables. */
+export const LEARNER = {
+  /** What it gets wrong by when it does not know (the design's spreads). */
+  rangeErr: 0.12,
+  angleErr: 0.4,
+  wrongSide: 0.2,
+  /**
+   * With the card open the answer is partly on it: the chance of a right answer is at
+   * least this, by the item's kind. A dope or wind row is read straight off; milling and
+   * calls still need the arithmetic done; the card does not read the reticle for anyone.
+   */
+  cardHelp: { elev: 0.98, wind: 0.98, clock: 0.98, mill: 0.9, call: 0.85, read: 0 } as Readonly<
+    Record<ItemKind, number>
+  >,
+  /**
+   * What it walks in knowing, as a share of `skill.prior`: reading a reticle, milling and
+   * the clock are skills a shooter may bring; a new rifle's numbers are not.
+   */
+  priorShare: { elev: 0.3, wind: 0.2, call: 0.5, clock: 1, read: 1, mill: 1 } as Readonly<
+    Record<ItemKind, number>
+  >,
+  /** In a peek string it opens the card when it is less sure than this. */
+  peekBelow: 0.6,
+  /** An exposure teaches `skill.learn` times this: read off the card, recalled, or corrected. */
+  gainRead: 0.6,
+  gainRecalled: 1,
+  gainCorrected: 1.5,
+  /**
+   * People learn rules as well as rows: an exposure also teaches every other item of the
+   * same kind this share of what it taught its own. Reading and milling are one skill
+   * each; the clock is four values mirrored round the dial; drift grows almost evenly with
+   * range, so one wind row hints at the next; a come-up is mostly its own number.
+   */
+  share: { elev: 0.1, wind: 0.25, clock: 0.3, read: 0.3, mill: 0.3, call: 0.15 } as Readonly<
+    Record<ItemKind, number>
+  >,
+  /** Each exposure of an item makes it this much harder to forget (spacing). */
+  spacing: 1,
+  /**
+   * Seconds of thought before the first key, as a multiple of the skill's reaction time:
+   * a come-up is recalled, a plate is measured and worked out, a hold is laid.
+   */
+  think: {
+    elev: 1,
+    windTyped: 1,
+    reading: 3,
+    range: 6,
+    clockValue: 1.5,
+    clockHold: 0.7,
+    windHold: 3,
+  } as Readonly<Record<StepKind, number>>,
+  /** A called wind takes this many reaction times to work out (the reference wind is recalled). */
+  thinkCall: 4,
+  /** Ticks between key presses. */
+  keyTicks: 9,
+  /** A correction is read for this many reaction times before it is waved on. */
+  readCorrection: 1.5,
+} as const;
+
+/** What a student carries from one string to the next. Plain data: JSON-safe. */
+export interface LearnerState {
+  /** Chance of knowing each item, 0..1 (length ITEM_COUNT). */
+  know: number[];
+  /** Times each item was met. */
+  reps: number[];
+  /** The day of the last string; -1 before the first. */
+  lastDay: number;
+}
+
+export interface LearnerOptions {
+  /** Seed for the bot's own rng; default the run's seed. */
+  seed?: string;
+  /** Answer at once and skip every wait that can be skipped (multi-day simulations: the clock is not being measured). */
+  hurry?: boolean;
+}
+
+export interface LearnerBot extends Bot {
+  readonly skill: BotSkill;
+  exportState(): LearnerState;
+  importState(state: LearnerState): void;
+  /** The bot's present chance of answering `item` right with the card shut. */
+  knows(item: number): number;
+}
+
+/** The item a step of `q` is about: a whole shot's range is its milling item, its hold its call item. */
+function stepItem(q: Question, step: StepKind): number {
+  return (q.kind === 'whole' && step === 'windHold' ? q.items[1] : q.items[0]) ?? 0;
+}
+
+/**
+ * A simulated student. For each item it holds a chance of knowing it, starting at
+ * `skill.prior`, moved toward 1 by `skill.learn` on each exposure (less when the answer was
+ * read off the card, more when it was corrected) and back toward the prior by
+ * `skill.forget` per day away. It answers from that chance with its own rng; when it does
+ * not know, it is off by the design's spreads. It reads the card in card-open strings and
+ * peeks in peek strings when unsure.
+ */
+export function learnerBot(skill: BotSkill, opts: LearnerOptions = {}): LearnerBot {
+  const priorOf = (item: number): number =>
+    skill.prior * LEARNER.priorShare[ITEMS[item]?.kind ?? 'read'];
+  let st: LearnerState = {
+    know: Array.from({ length: ITEM_COUNT }, (_, i) => priorOf(i)),
+    reps: new Array<number>(ITEM_COUNT).fill(0),
+    lastDay: -1,
+  };
+  let rng: Rng = createRng(`learner#${skill.name}`);
+  const want: Answer = { text: '', side: 0, opt: 'opt0', aimX: 0, aimY: 0 };
+  let seen = -1;
+  let planned = false;
+  let peekFirst = false;
+  let wait = 0;
+  let read = 0;
+
+  const bump = (item: number, gain: number): void => {
+    const k = st.know[item] ?? priorOf(item);
+    st.know[item] = k + (1 - k) * Math.min(1, gain);
+  };
+
+  const learn = (item: number, factor: number): void => {
+    const kind = ITEMS[item]?.kind;
+    if (!kind) return;
+    const gain = skill.learn * factor;
+    bump(item, gain);
+    st.reps[item] = (st.reps[item] ?? 0) + 1;
+    const share = LEARNER.share[kind];
+    for (let i = 0; i < ITEM_COUNT; i++) {
+      if (i !== item && ITEMS[i]?.kind === kind) bump(i, gain * share);
+    }
+  };
+
+  const forget = (days: number): void => {
+    if (days <= 0) return;
+    for (let i = 0; i < ITEM_COUNT; i++) {
+      const keep = Math.pow(1 - skill.forget / (1 + LEARNER.spacing * (st.reps[i] ?? 0)), days);
+      const k = st.know[i] ?? priorOf(i);
+      const p0 = priorOf(i);
+      // Only what was learned fades; what it walked in with stays.
+      if (k > p0) st.know[i] = p0 + (k - p0) * keep;
+    }
+  };
+
+  const spread = (by: number): number => rng.range(-by, by);
+
+  /** Decides what to answer for the step on show, right or wrong, into `want`. */
+  const plan = (w: World, q: Question, step: StepKind): void => {
+    const s = w.shot;
+    const t = s.truth;
+    const unit = w.rifle.scope.unit;
+    const item = stepItem(q, step);
+    const kind = ITEMS[item]?.kind ?? 'elev';
+    const sure = st.know[item] ?? priorOf(item);
+    const help = LEARNER.cardHelp[kind];
+    const l = w.lesson;
+    peekFirst = l.spec.kind === 'peek' && !l.cardOpen && help > 0 && sure < LEARNER.peekBelow;
+    const p = l.cardOpen || peekFirst ? Math.max(sure, help) : sure;
+    const knows = rng.chance(p * (1 - skill.slip));
+    const flip = !knows && rng.chance(LEARNER.wrongSide);
+    truePlan(w, step, want);
+    if (knows) {
+      // Knowing how is not reading it exactly: the reticle is read to within `readNoise`.
+      const noise = spread(skill.readNoise);
+      const seen = Math.max(0.05, t.reading + noise);
+      if (step === 'range') want.text = String(Math.round((t.range * t.reading) / seen));
+      else if (step === 'reading') want.text = formatAngle(seen, unit);
+      else if (step === 'windHold') want.aimX = t.wind + noise;
+      return;
+    }
+    if (step === 'range') {
+      want.text = String(Math.max(1, Math.round(t.range * (1 + spread(LEARNER.rangeErr)))));
+    } else if (step === 'elev') {
+      const v = roundToClick(Math.max(0, t.elev + spread(LEARNER.angleErr)), unit);
+      want.text = formatAngle(v, unit);
+    } else if (step === 'reading') {
+      // A reading is off in proportion: nobody misreads half a mil by 0.4.
+      const by = LEARNER.angleErr * Math.min(1, t.reading / 1.5);
+      want.text = formatAngle(Math.max(0, t.reading + spread(by)), unit);
+    } else if (step === 'windTyped' || step === 'windHold') {
+      const mag = Math.max(0, Math.abs(t.wind) + spread(LEARNER.angleErr));
+      const side = (t.wind < 0 ? -1 : 1) * (flip ? -1 : 1);
+      if (step === 'windTyped') {
+        want.text = formatAngle(roundToClick(mag, unit), unit);
+        want.side = side < 0 ? -1 : 1;
+      } else {
+        want.aimX = Math.max(-aimLimit(s), Math.min(aimLimit(s), side * mag));
+        want.aimY = 0;
+      }
+    } else if (step === 'clockValue') {
+      want.opt = OPTS[rng.int(0, CLOCK_VALUE_NAMES.length - 1)] ?? 'opt0';
+    } else if (flip) {
+      want.opt = t.clockHold < 0 ? 'opt1' : 'opt0';
+    }
+  };
+
+  const thinkTicks = (q: Question, step: StepKind): number => {
+    if (opts.hurry) return 1;
+    const k = q.kind === 'call' ? LEARNER.thinkCall : LEARNER.think[step];
+    return Math.max(1, Math.round(skill.reactTicks * k));
+  };
+
+  return {
+    name: `learner-${skill.name}`,
+    god: false,
+    skill,
+    start(w) {
+      rng = createRng(`${opts.seed ?? w.run.seed}#learner#${skill.name}`);
+      seen = -1;
+      planned = false;
+      wait = 0;
+      read = 0;
+      w.god = false;
+      if (st.lastDay >= 0) forget(w.today - st.lastDay);
+      st.lastDay = Math.max(st.lastDay, w.today);
+      w.events.on('itemGraded', (e) => {
+        const l = w.lesson;
+        const factor = !e.right
+          ? LEARNER.gainCorrected
+          : l.cardOpen || l.peeked
+            ? LEARNER.gainRead
+            : LEARNER.gainRecalled;
+        learn(e.item, factor);
+      });
+    },
+    decide(w) {
+      clearInput(w);
+      if (w.phase !== 'play') return;
+      const s = w.shot;
+      if (s.phase === 'feedback') {
+        if (!s.grade || s.grade.right) return;
+        const need = opts.hurry ? 0 : (skill.reactTicks * LEARNER.readCorrection) / 60;
+        if (s.phaseT >= Math.max(TIMING.feedbackWrongMin, need)) w.input.cmd = 'next';
+        return;
+      }
+      if (s.phase === 'idle') {
+        // In a hurry, Mirage's lines are skipped.
+        if (opts.hurry) w.input.cmd = 'next';
+        return;
+      }
+      const q = s.q;
+      if (s.phase !== 'ask' || !q) return;
+      const step = q.steps[s.step];
+      if (!step) return;
+      const key = s.count * 8 + s.step;
+      if (key !== seen) {
+        seen = key;
+        planned = false;
+        wait = thinkTicks(q, step);
+      }
+      if (wait > 0) {
+        wait--;
+        return;
+      }
+      if (!planned) {
+        planned = true;
+        plan(w, q, step);
+        if (peekFirst) {
+          // Looks it up, then takes a moment to find the row.
+          w.input.cmd = 'card';
+          wait = opts.hurry ? 1 : skill.reactTicks;
+          return;
+        }
+      }
+      if (isTyped(step)) {
+        if (!opts.hurry && read > 0) {
+          read--;
+          return;
+        }
+        w.input.cmd = typeToward(s, want);
+        read = LEARNER.keyTicks;
+      } else if (step === 'windHold') layToward(w, want);
+      else w.input.cmd = want.opt;
+    },
+    exportState() {
+      return { ...st, know: st.know.slice(), reps: st.reps.slice() };
+    },
+    importState(state) {
+      st = { ...state, know: state.know.slice(), reps: state.reps.slice() };
+      for (let i = 0; i < ITEM_COUNT; i++) {
+        st.know[i] ??= priorOf(i);
+        st.reps[i] ??= 0;
+      }
+    },
+    knows(item) {
+      return st.know[item] ?? priorOf(item);
+    },
+  };
 }

@@ -112,6 +112,8 @@ Menu windows are `DUSK.dark` panels with a 1 px `GOLD.dark` border and a 1 px `D
 
 **The card strip** is `PAPER.base` with `INK` small-font text and a 1 px `PAPER.dark` rule between its two rows; the column for the range the question is about is ringed in `RUST.base`.
 
+While the card strip covers Mirage's bubble, the question is one centred line in a `DUSK.dark` strip with `GOLD.dark` rules above and below: in the top band when there is one, otherwise over the scope's top cap.
+
 HUD, top row: a progress bar (`GOLD.base` fill on `DUSK.outline`, 1 px `GOLD.dark` frame), three `icon_strike` pips in a Qualification, the stage clock in the Match, `icon_pause` at the right.
 
 ## App icon

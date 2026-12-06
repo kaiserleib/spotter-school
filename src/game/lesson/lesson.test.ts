@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LESSONS, lessonById, MISSES_KEPT, STAGE, UNITS } from '../../content/course';
+import { LESSON_TARGETS, lessonById, MISSES_KEPT, STAGE, UNITS } from '../../content/course';
 import { SCOPE_VIEW } from '../../content/grading';
 import { itemByKey, ITEMS } from '../../content/items';
 import { DEFAULT_RIFLE, LOADS } from '../../content/loads';
@@ -493,8 +493,16 @@ describe('the director: the Qualification', () => {
       coldBore: null,
       stages: 0,
       bestStage: 0,
+      bonuses: {
+        done: XP.lessonDone,
+        passed: XP.testPassed,
+        flawless: XP.flawless,
+        coldBore: 0,
+        cleanStages: 0,
+      },
     });
-    expect(run.w.lesson.promoted).toBeGreaterThanOrEqual(15);
+    // Six items, each up to 2 on its first day.
+    expect(run.w.lesson.promoted).toBe(12);
   });
 
   it('passing with misses: no flawless bonus', () => {
@@ -590,6 +598,19 @@ describe('the director: the whole shot', () => {
   });
 });
 
+describe('the director: skipping a line', () => {
+  it('next ends the wait for a line Mirage is saying, and the question comes', () => {
+    const run = setup({ lessonId: 'u1-test' });
+    run.g.step(DT);
+    expect(run.w.shot.phase).toBe('idle');
+    run.w.input.cmd = 'next';
+    run.g.step(DT);
+    run.g.step(DT);
+    expect(run.w.shot.phase).toBe('ask');
+    expect(run.w.run.time).toBeLessThan(READ_PAUSE);
+  });
+});
+
 describe('the director: Cold Bore', () => {
   const plan = [id('elev:300'), id('clock:4'), id('mill:ipsc:1')];
 
@@ -636,19 +657,38 @@ describe('the director: Cold Bore', () => {
     expect(run.w.run.score).toBe(3 * XP.hit.review + XP.lessonDone);
   });
 
-  it('stops at the cap however it is going', () => {
-    const run = setup({ spec: spec('coldbore', { items: plan, target: 6 }) });
+  it('stops at the cap of 20 shots however it is going', () => {
+    const run = setup({ spec: spec('coldbore', { items: plan, target: 3 }) });
     shootN(run, 6, false);
+    // Past the item count: every missed item keeps coming round.
+    expect(run.w.phase).toBe('play');
+    expect(run.w.lesson.cleared).toBe(0);
+    shootN(run, LESSON_TARGETS.reviewMax - 6, false);
     expect(run.w.phase).toBe('over');
-    expect(run.w.lesson).toMatchObject({ shots: 6, hits: 0, coldBore: false });
+    expect(run.w.lesson).toMatchObject({
+      shots: LESSON_TARGETS.reviewMax,
+      hits: 0,
+      coldBore: false,
+      cleared: 0,
+    });
     expect(of(run, 'runOver')).toEqual([{ victory: true }]);
   });
 
-  it("the table's own spec is used as it is", () => {
+  it('counts the items cleared for the HUD', () => {
+    const run = setup({ spec: spec('coldbore', { items: plan, target: 3 }) });
+    shootN(run, 1, false);
+    expect(run.w.lesson.cleared).toBe(0);
+    shootN(run, 2);
+    expect(run.w.lesson.cleared).toBe(2);
+  });
+
+  it("the table's own spec is cut to a plan's length", () => {
     const run = setup({ lessonId: 'coldbore' });
-    shootN(run, LESSONS.coldbore?.target ?? 0);
+    shootN(run, LESSON_TARGETS.reviewMax);
     expect(run.w.phase).toBe('over');
-    expect(new Set(of(run, 'questionAsked').map((e) => e.items[0])).size).toBe(6);
+    expect(new Set(of(run, 'questionAsked').map((e) => e.items[0])).size).toBe(
+      LESSON_TARGETS.reviewMax,
+    );
   });
 });
 

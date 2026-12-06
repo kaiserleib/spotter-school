@@ -130,6 +130,19 @@ describe('gradeQuestion', () => {
     }
   });
 
+  it('a hold that rounds to nothing has no wrong side', () => {
+    const q = callQ(mil, 200, { speed: 3, clock: 1 });
+    const t = { ...truth(mil, q), wind: 0 };
+    for (const w of [-0.5, 0.5]) {
+      const g = gradeQuestion(q, t, said({ wind: w }), { x: w, y: 0 }, mil.rifle);
+      expect(g).toMatchObject({ right: false, cause: 'wind' });
+    }
+    // And a light hold a hair across the line, inside the tolerance, is simply right.
+    const light = { ...t, wind: 0.1 };
+    const g = gradeQuestion(q, light, said({ wind: -0.05 }), { x: -0.15, y: 0 }, mil.rifle);
+    expect(g).toMatchObject({ right: true, cause: null });
+  });
+
   it('call: the tolerance grows with the hold', () => {
     const q = callQ(mil, 1000, { speed: 20, clock: 3 });
     const t = truth(mil, q);

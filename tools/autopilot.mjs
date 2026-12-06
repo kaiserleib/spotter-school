@@ -4,36 +4,27 @@
 // Used by tools/release/screenshots.mjs and tools/ads/capture.mjs.
 
 /**
- * Hands `world.input` to a god bot and returns nothing; `window.__ad` then holds
- * `{ world(), pin, log }`. `pin = {x, y}` holds the player at a spot instead of
- * where the bot would go; `log` collects the `events` named, with the frame they fired on.
+ * Hands `world.input` to a god bot (it answers every question with the truth, the way
+ * `tests/sim` plays) and returns nothing; `window.__ad` then holds `{ world(), hold, log }`.
+ * `hold = true` stops the bot answering, so a question stays on screen for a still;
+ * `log` collects the `events` named, with the frame they fired on.
  */
 export async function installBot({ skill = 'expert', events = [] } = {}) {
-  const [{ godBot, SKILLS }, { input }] = await Promise.all([
-    import('/tests/sim/bots.ts'),
-    import('/src/input/index.ts'),
-  ]);
+  const { godBot, SKILLS } = await import('/tests/sim/bots.ts');
   const bot = godBot(SKILLS[skill] ?? SKILLS.expert);
   const world = () => window.__game.world;
   let started = null;
-  const ad = (window.__ad = { world, pin: null, log: [] });
-  input.writeIntent = (out) => {
-    const w = world();
-    if (!w) return;
+  const ad = (window.__ad = { world, hold: false, log: [] });
+  window.__game.drive((w) => {
     if (started !== w) {
       bot.start(w);
       started = w;
+      for (const ev of events) {
+        w.events.on(ev, () =>
+          ad.log.push({ ev, t: +w.run.time.toFixed(2), frame: window.__shots?.() ?? 0 }),
+        );
+      }
     }
-    bot.decide(w);
-    if (ad.pin) {
-      out.targetX = ad.pin.x;
-      out.targetY = ad.pin.y;
-      out.x = out.y = 0;
-    }
-  };
-  for (const ev of events) {
-    world().events.on(ev, () =>
-      ad.log.push({ ev, t: +world().run.time.toFixed(2), frame: window.__shots?.() ?? 0 }),
-    );
-  }
+    if (!ad.hold) bot.decide(w);
+  });
 }

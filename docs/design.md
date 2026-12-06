@@ -27,10 +27,10 @@ A ballistic calculator with a trainer built on top of it, for precision rifle co
 |---|---|
 | Drag on the scope | Moves the view with the finger (the scene follows the finger, so the reticle's aim moves the other way). |
 | Pad keys | Digits, `.`, backspace, L / R (wind side), CARD, ZOOM, ENTER (SEND on a hold step). Choice steps replace the digits with up to four options. |
-| Keyboard | `0`–`9`, `.`, Backspace, `L` / `R`, Enter (submit / send), Space (skip a wait), `B` (card), `Z` (zoom), arrows (nudge the view 2 px, repeats while held), Esc / `P` (pause). On a choice step `1`–`4` pick an option. |
+| Keyboard | `0`–`9`, `.`, Backspace, `L` / `R`, Enter (submit / send), Space (skip a wait), `B` (card), `Z` (zoom), arrows (nudge the view 2 px, repeats while held), Esc / `P` (pause). Space, Enter or a tap below the scope also skips Mirage's line between shots. On a choice step `1`–`4` pick an option. |
 | Pause | Top-right of the HUD, 44 CSS px. Auto-pause when the app is hidden. |
 
-One press reaches the sim per tick as `world.input.cmd`; drags arrive as `world.input.dragX/Y` in logical px.
+One press reaches the sim per tick as `world.input.cmd`; presses that arrive faster wait in a queue of 16, so none is dropped; drags arrive as `world.input.dragX/Y` in logical px.
 
 ## The screen
 
@@ -41,7 +41,8 @@ Playfield 240 × 400 logical px; taller phones add HUD bands above and below.
 | HUD row | 0–15 | progress bar, miss pips (Qualification), stage clock (Match), pause |
 | Scope | 20–212 | a circle, centre (120, 116), radius 96, with a 3 px bezel. Drawn at full device resolution |
 | Mirage and his bubble | 214–250 | Mirage 36×36 at the left (x 2–38); the bubble x 42–238 holds the question, then his reply |
-| Card strip | 214–250 | covers Mirage's row while the card is open |
+| Card strip | 214–250 | covers Mirage's row while the card is open (from the first question on; not during a correction) |
+| Prompt strip | 3–15 (in the top band), or 15–27 over the scope's top cap when there is no band | the question on one line while the card strip covers the bubble |
 | Entry line | 252–274 | what is being asked for and what is typed: `RANGE  585 YD`, `HOLD  R 0.8 MIL` |
 | Pad | 276–400 | 4 columns × 4 rows; keys 58×29 with 2 px gaps, starting at x 1, y 278 |
 
@@ -153,7 +154,9 @@ where `holdX` is the typed hold or `aimX`, and `aimY` is 0 for typed steps. The 
 
 **Reading and milling bands.** The measured dimension looks one of four sizes: 2.0–3.2, 1.3–2.0, 0.8–1.3 or 0.5–0.8 mils. A milling item exists for a plate and a band only where that band covers at least 30 yards inside 100–1000 (decided on the imperial sizes): 20 items.
 
-**Fair whole shots.** A plate and range are used for a `whole` question only if a 4% range error would still land on the plate vertically for this rifle; otherwise the generator draws again, and after 8 tries uses the full IPSC at 300.
+**Fair whole shots.** A plate and range are used for a `whole` question only if a 4% range error would still land on the plate vertically for this rifle; otherwise the generator draws again, and after 8 tries uses the full IPSC at 300. The pools that feed whole shots (unit 9 and the Match) leave out a milling item when fewer than half of its plate-and-range draws are fair for this rifle (`GRADING.fairShareMin`; 18 or 19 of the 20 stay for the example loads), so the fallback is drawn about once in several thousand shots. The called wind's speed is lowered until the hold is at most 4.5 mils (`GRADING.holdMax`), so the hold is always inside the view at low power.
+
+**A whole shot on screen.** With the card open, the strip shows the milling formula during the range step and the dope rows during the hold. Once the range is entered the turret readout shows the come-up dialed for it.
 
 **Wind calls.** Range band (200–400, 400–600, 600–800, 800–1000) × strength (3–6, 7–12, 13–20 mph; metric 1–2, 3–5, 6–9 m/s) × full value (3 or 9 o'clock) or part value (1, 2, 4, 5, 7, 8, 10, 11): 24 items. Speeds are whole numbers. 12 and 6 are asked only by the clock unit.
 
@@ -165,7 +168,7 @@ where `holdX` is the typed hold or `aimX`, and `aimY` is 0 for typed steps. The 
 
 Each item has a strength 0 (new) to 5 (mastered), a due day, and counts of times seen and missed.
 
-- **Right with credit** (card shut, not peeked): strength +1, due in 0, 0, 1, 3, 7, 21 days for the strength reached (index 0 to 5).
+- **Right with credit** (card shut, not peeked): strength +1, due in 0, 0, 1, 3, 7, 21 days for the strength reached (index 0 to 5). From strength 2 on, the promotion is only given on or after the due day: right before it is due leaves the strength and the due day as they are, so an item cannot be mastered in one sitting (mastery takes at least 11 days).
 - **Right without credit** (card open, or peeked): strength becomes 1 if it was 0; otherwise unchanged. Due today.
 - **Wrong**: strength becomes 1, due today, and the item is queued to come back 3 to 6 shots later in the same string.
 - **Drawing the next item**: weighted over the string's pool: new 8, seen and due 6 (10 if it has been missed), not due 1; × 0.15 if already asked in this string. From unit 2 on, a quarter of shots draw from earlier units' due items instead (when there are any).
@@ -190,9 +193,9 @@ Bonuses: finishing a string 20; passing a Qualification 50; no misses in a strin
 
 **Qualification.** Three miss pips in the HUD. The third miss: Mirage calls a cease-fire, the screen dims around him, the string ends failed. Passing awards the unit's patch and unlocks the next unit.
 
-**Cold Bore** (daily review, unlocked by unit 1's Qualification): built from every due item in passed units; ends when each has been answered right once, at most 20 shots, at least 6 (padded with the weakest items). The very first shot is recorded as the day's cold-bore shot: hit or miss, and a running record of consecutive days hit.
+**Cold Bore** (daily review, unlocked by unit 1's Qualification): built from the due items in passed units, at most 20 of them (the longest overdue first, then the weakest), at least 6 (padded with the weakest items); ends when each has been answered right once, or at 20 shots. Its bar fills with items answered right. The very first shot is recorded as the day's cold-bore shot: hit or miss, and a running record of consecutive days hit.
 
-**The Match** (unit 10, unlocked by unit 9's Qualification): `whole` questions drawn fairly at random. A stage is 8 shots with a 150 s par clock that runs while a question is waiting for an answer; when it runs out the question in progress and the rest of the stage are misses. Between stages Mirage reads the score. END MATCH on the pause menu finishes the string. A clean stage (8 of 8) earns unit 10's patch.
+**The Match** (unit 10, unlocked by unit 9's Qualification): `whole` questions drawn fairly at random. A stage is 8 shots with a 150 s par clock that runs while a question is waiting for an answer; when it runs out the question in progress and the rest of the stage are misses. Between stages a toast shows the score (`STAGE 1: 7 OF 8`) and Mirage calls the next stage. END MATCH on the pause menu finishes the string. A clean stage (8 of 8) earns unit 10's patch.
 
 **Unlocks.** A unit opens when the previous unit's Qualification is passed. Inside a unit, peek needs card-open finished and the Qualification needs peek finished.
 
@@ -256,7 +259,7 @@ RESET PROGRESS erases everything except settings and the rifle profiles.
 
 Boot → (first launch: Onboarding) → Title → Course → a string → Results → Course.
 
-- **Onboarding** (once): Mirage says one line, then PICK YOUR LOAD (the four examples or ENTER MY OWN), then the scope (unit, focal plane, pattern, shown live), then DONE. Everything can be changed later.
+- **Onboarding** (once): Mirage says one line, then PICK YOUR LOAD (the four examples or ENTER MY OWN, and a UNITS row: imperial or metric), then the scope (unit, focal plane, pattern, shown live), then DONE. Everything can be changed later.
 - **Title**: the logo over the dawn range, Mirage with his greeting or guilt line, the streak, and PLAY (the course), RIFLE, DOPE CARD, STATS, SETTINGS.
 - **Course**: a vertical path of ten units, each with its three strings (card open, peek, Qualification) and its patch; Cold Bore at the top when unlocked, with how many items are due; locked units dimmed.
 - **Rifle**: the three profile slots; for the active one, the load, the air and the scope as a list of fields. Tapping a number opens the pad over it; tapping a choice cycles it. The reticle is shown live at the top.
@@ -301,10 +304,12 @@ No music during a string: a low wind bed, and the shot. One menu song.
 Bots answer through `world.input` like a player.
 
 - `dopeBot`: knows everything; types the true values and holds the true wind. Must clear every string with no misses.
-- `learnerBot(skill)`: knows an item with a probability that grows with exposure and decays by the day; when it doesn't know, it answers with an error drawn from a spread (range ±12%, angles ±0.4 mil, wrong side one time in five).
+- `learnerBot(skill)`: knows an item with a probability that grows with exposure and decays by the day; when it doesn't know, it answers with an error drawn from a spread (range ±12%, angles ±0.4 mil, wrong side one time in five). Even when it knows, it reads the reticle only to a few hundredths of a mil and slips now and then. Its rates (`SKILLS` and `LEARNER` in `tests/sim/bots.ts`) are a model calibrated by hand, not measured from people.
 - `godBot`: `dopeBot` with misses off, for filming.
 
-Targets for T24's balance table (typical learner, 10 seeds): card-open strings always finish; a first-try Qualification passes about half the time and passes by the third try nine times in ten; Cold Bore takes 6 to 20 shots; a string takes 2 to 3.5 minutes at the bot's reaction time.
+`tests/sim/course.ts` plays a learner through the course by the day (three strings a day, Cold Bore first, the real save rules). `tests/sim/balance.test.ts` asserts and prints the table; `tests/sim/playthrough.test.ts` is `dopeBot` over every string for every load, unit, focal plane and unit system.
+
+Measured for the typical learner over 10 seeds (the table is in `tickets/T24-integration.md`): card-open strings always finish; a first-try Qualification passes two times in three (69%) and nearly always by the third try (99%); Cold Bore takes 6 to 20 shots (15 on average); unit 9 is passed on day 14 to 16 and 51 of 84 items are mastered by day 30. A string takes from under a minute (recall: a come-up, a wind, the clock) through about two minutes (milling, wind calls) to three or four (whole shots). The test holds these as ranges: first try 40–75%, by the third at least 85%, 45 s to 255 s a string.
 
 ## Dev moments
 
