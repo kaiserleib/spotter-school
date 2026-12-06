@@ -7,17 +7,27 @@ import { Loop } from './engine/loop';
 import { SceneManager } from './engine/scene';
 import { SCOPE_VIEW } from './content/grading';
 import { hudLayout, setHudViewport } from './game/hud';
+import { BUBBLE_RECT, mirageView, PROMPT_STRIP, promptOnTop } from './game/mirage';
 import { padMode } from './game/pad';
 import { CanvasRenderer } from './gfx/canvasRenderer';
+import { CARD_STRIP } from './gfx/dopecard';
 import { setHitstopSink } from './gfx/fx';
 import { attachInput, input } from './input';
-import { getSettings, onSaveChange } from './meta';
+import { activeRifle, getSettings, onSaveChange } from './meta';
 import { platform, requestPersistentStorage } from './platform';
 import { registerServiceWorker, selectPlatform } from './platform/select';
 import { flow, initFlow } from './scenes/flow';
 import { GameScene } from './scenes/GameScene';
 import type { World } from './sim/world';
-import { applySettings, bindWasdNav, isUiScene, MenuScene, setMinHitSize } from './ui';
+import {
+  applySettings,
+  bindWasdNav,
+  ENTRY_LINE_H,
+  ENTRY_LINE_Y,
+  isUiScene,
+  MenuScene,
+  setMinHitSize,
+} from './ui';
 
 const canvas = document.getElementById('game');
 if (!(canvas instanceof HTMLCanvasElement)) throw new Error('#game canvas missing');
@@ -60,6 +70,8 @@ if (import.meta.env.DEV) {
   };
   hooks.__scene = {
     name: (): string => scenes.top?.constructor.name ?? '',
+    /** The top scene itself, for a test to read what a screen shows. Its fields are not a contract. */
+    top: () => scenes.top ?? null,
     depth: (): number => scenes.depth,
     items: () => {
       const top = scenes.top;
@@ -95,12 +107,82 @@ if (import.meta.env.DEV) {
       const l = display.layout;
       const top = hudLayout().pfTop;
       const m = padMode(w);
+      const perCss = l.scale / l.dpr;
       return m.keys.map((k) => ({
         cmd: k.cmd,
         live: m.live.has(k.cmd),
         cssX: css(k.x + k.w / 2, l.destX),
         cssY: css(top + k.y + k.h / 2, l.destY),
+        cssW: k.w * perCss,
+        cssH: k.h * perCss,
       }));
+    },
+    /** The rifle profile in use, as saved. */
+    rifle: () => activeRifle(),
+    /** What Mirage's bubble holds: the question, a remark or a correction, and its words. */
+    mirage: () => {
+      const w = currentWorld();
+      if (!w) return null;
+      const v = mirageView(w);
+      return { showing: v.showing, text: v.rows.join(' ') };
+    },
+    /**
+     * Where a string's screen puts things, CSS px. `hole` is the circle punched in the pixel
+     * buffer as the buffer is scaled to the page, `bezelR` the ring's outer radius, and `hi`
+     * the same circle as the hi-res layer under it is told to draw it: the two must agree.
+     * `parts` are the rects of everything else on a string's screen.
+     */
+    layout: () => {
+      const l = display.layout;
+      const hud = hudLayout();
+      const top = hud.pfTop;
+      const perCss = l.scale / l.dpr;
+      const { cx, cy, r } = SCOPE_VIEW;
+      const rect = (id: string, x: number, y: number, w: number, h: number) => ({
+        id,
+        left: css(x, l.destX),
+        top: css(y, l.destY),
+        width: w * perCss,
+        height: h * perCss,
+      });
+      const hi = renderer.hi;
+      const w = currentWorld();
+      return {
+        // The hole is whole pixels about pixel (cx, cy), so its middle is that pixel's middle.
+        hole: {
+          cssX: (l.destX + ((cx + 0.5) * l.destW) / l.logicalW) / l.dpr,
+          cssY: (l.destY + ((top + cy + 0.5) * l.destH) / l.logicalH) / l.dpr,
+          cssR: ((r + 0.5) * l.destW) / l.logicalW / l.dpr,
+        },
+        bezelR: ((r + 3.5) * l.destW) / l.logicalW / l.dpr,
+        hi: hi
+          ? {
+              cssX: (hi.x + (cx + 0.5) * hi.scale) / l.dpr,
+              cssY: (hi.y + (renderer.offsetY + cy + 0.5) * hi.scale) / l.dpr,
+              cssR: ((r + 0.5) * hi.scale) / l.dpr,
+            }
+          : null,
+        parts: [
+          ...(w ? padMode(w).keys : []).map((k) => rect(`key-${k.cmd}`, k.x, top + k.y, k.w, k.h)),
+          rect('entry', 0, top + ENTRY_LINE_Y, l.logicalW, ENTRY_LINE_H),
+          rect('bubble', BUBBLE_RECT.x, top + BUBBLE_RECT.y, BUBBLE_RECT.w, BUBBLE_RECT.h),
+          rect('card', CARD_STRIP.x, top + CARD_STRIP.y, CARD_STRIP.w, CARD_STRIP.h),
+          rect('pause', hud.pauseIcon.x, hud.pauseIcon.y, hud.pauseIcon.w, hud.pauseIcon.h),
+          rect('hud', hud.left, hud.topRowY, hud.right - hud.left, hud.pauseIcon.h),
+          // The question's words move to a strip at the top while the card covers Mirage's row.
+          ...(w && promptOnTop(w)
+            ? [
+                rect(
+                  'prompt',
+                  0,
+                  top + (hud.topBand ? PROMPT_STRIP.yBand : PROMPT_STRIP.yOverlay),
+                  l.logicalW,
+                  PROMPT_STRIP.h,
+                ),
+              ]
+            : []),
+        ],
+      };
     },
     /** The scope's centre, and how many CSS px a mil of the image is at the present power. */
     scope: () => {
