@@ -3,7 +3,7 @@
 // the shot module's (`truthOf`), and its words are Mirage's.
 import { windHold } from '../../ballistics';
 import type { Solver } from '../../ballistics';
-import { GRADING, REF_WIND, TARGET_SIZES } from '../../content/grading';
+import { GRADING, REF_WIND, STANDARD_TARGET_SIZE, targetSizeIn } from '../../content/grading';
 import {
   ANGLE_BANDS,
   CALL_BANDS,
@@ -154,12 +154,12 @@ function barQuestion(
   wind: WindCall | null,
   tol: number,
   wide: boolean,
-  target: number,
+  targetSize: number,
   unit: AngleUnit,
 ): Question {
   // The power it starts at is the standard bar's, so a bigger target looks bigger.
   const zoom = 2 * tol + GRADING.eps < BAR_ZOOM_BELOW ? 2 : 1;
-  const window = 2 * targetTolerance(tol, target, unit) + GRADING.eps;
+  const window = 2 * targetTolerance(tol, targetSize, unit) + GRADING.eps;
   const long = GRADING.barLong + GRADING.eps;
   return {
     kind,
@@ -197,12 +197,11 @@ export function callTolerance(trueHold: number): number {
 
 /**
  * Half of a gauge bar's graded dimension, mils: the drill's own tolerance `tol`, or half
- * the TARGET setting's size for this scope when that is bigger. A bar is never tighter
- * than the standard one.
+ * the target size set (`targetSize`, mils, as this scope's unit has it) when that is
+ * bigger. A bar is never tighter than the standard one.
  */
-export function targetTolerance(tol: number, target: number, unit: AngleUnit): number {
-  const size = TARGET_SIZES[unit][target] ?? 0;
-  return Math.max(tol, toMils(size, unit) / 2);
+export function targetTolerance(tol: number, targetSize: number, unit: AngleUnit): number {
+  return Math.max(tol, toMils(targetSizeIn(targetSize, unit), unit) / 2);
 }
 
 /**
@@ -226,9 +225,14 @@ export function isFairWhole(plate: PlateDef, range: number, solver: Solver): boo
 
 /**
  * The question a lone item is asked as (`QUESTION_OF_ITEM`), for this solver's rifle.
- * `target` is the TARGET setting's level: it sizes the gauge bars and nothing else.
+ * `targetSize` is the TARGET SIZE setting, mils: it sizes the gauge bars and nothing else.
  */
-export function questionForItem(itemId: number, solver: Solver, rng: Rng, target = 0): Question {
+export function questionForItem(
+  itemId: number,
+  solver: Solver,
+  rng: Rng,
+  targetSize = STANDARD_TARGET_SIZE,
+): Question {
   const item = itemOf(itemId);
   const kind = QUESTION_OF_ITEM[item.kind];
   const system = solver.rifle.system;
@@ -237,10 +241,10 @@ export function questionForItem(itemId: number, solver: Solver, rng: Rng, target
 
   switch (item.kind) {
     case 'elev':
-      return barQuestion(kind, item.id, item.range, null, clickTol, false, target, unit);
+      return barQuestion(kind, item.id, item.range, null, clickTol, false, targetSize, unit);
     case 'wind': {
       const wind = { speed: REF_WIND[system], clock: rng.pick(FULL_HOURS) };
-      return barQuestion(kind, item.id, item.range, wind, clickTol, true, target, unit);
+      return barQuestion(kind, item.id, item.range, wind, clickTol, true, targetSize, unit);
     }
     case 'call': {
       const b = CALL_BANDS[item.band];
@@ -249,7 +253,7 @@ export function questionForItem(itemId: number, solver: Solver, rng: Rng, target
       const wind = calledWind(item, system, rng);
       // The window is cut round the truth as the shot module rounds it.
       const hold = roundToClick(windHold(solver, range, wind.speed, wind.clock), unit);
-      return barQuestion(kind, item.id, range, wind, callTolerance(hold), true, target, unit);
+      return barQuestion(kind, item.id, range, wind, callTolerance(hold), true, targetSize, unit);
     }
     case 'clock': {
       const plate = rng.pick(PLATES);

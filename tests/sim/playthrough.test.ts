@@ -7,7 +7,7 @@ import {
   REVIEW_ID,
   STAGE,
 } from '../../src/content/course';
-import { TARGET_LEVELS, TARGET_SIZES } from '../../src/content/grading';
+import { TARGET_SIZES } from '../../src/content/grading';
 import { LOADS, rifleFromLoad } from '../../src/content/loads';
 import { FAIR_FALLBACK } from '../../src/game/drill';
 import { cashOut } from '../../src/game/lesson';
@@ -15,6 +15,7 @@ import { coldBoreSpec } from '../../src/game/srs';
 import { convertRifle } from '../../src/meta';
 import { toMils } from '../../src/optics';
 import type { AngleUnit, FocalPlane, LessonSpec, Rifle, UnitSystem } from '../../src/sim/types';
+import type { World } from '../../src/sim/world';
 import { debugSave } from '../../src/ui/debugSaves';
 import { type Bot, dopeBot, idleBot, learnerBot, SKILLS, wrongBot } from './bots';
 import { MATCH_STAGES } from './course';
@@ -178,51 +179,75 @@ describe('the same strings, dialed on the turrets', () => {
   });
 });
 
-describe('the TARGET setting', () => {
+describe('the TARGET SIZE setting', () => {
   // A bigger target makes the gauge bars bigger and changes nothing else about a string.
-  const STRINGS = ['u1-test', 'u7-peek', 'u8-test', 'u4-open', 'u9-open'];
+  const STRINGS = ['u1-peek', 'u7-peek', 'u8-open', 'u4-open', 'u9-open'];
   const asks = (r: SimRun): string[] =>
     r.events.filter((e) => e.type === 'questionAsked').map((e) => e.data);
+  /** The sizes a scope in `unit` offers above the standard one, as the setting holds them. */
+  const bigger = (unit: AngleUnit): number[] =>
+    TARGET_SIZES[unit].slice(1).map((size) => toMils(size, unit));
+  const smallest = (w: World, seen: { min: number }): void => {
+    const q = w.shot.q;
+    if (q && q.shape === 'bar') seen.min = Math.min(seen.min, q.plateW, q.plateH);
+  };
 
   for (const unit of UNITS) {
     it(`${unit}: the same questions on bigger bars, cleared at every size`, () => {
       const rifle = rifleOf(unit === 'mil' ? 0 : 1, unit, 'ffp', 'imperial');
       for (const id of STRINGS) {
         const standard = play(`target:${id}`, id, { rifle });
-        for (let level = 1; level < TARGET_LEVELS; level++) {
-          const size = toMils(TARGET_SIZES[unit][level]!, unit);
-          let bars = 0;
+        for (const targetSize of bigger(unit)) {
+          const seen = { min: Infinity };
           const run = play(`target:${id}`, id, {
             rifle,
-            target: level,
-            onTick: (w) => {
-              const q = w.shot.q;
-              if (!q || q.shape !== 'bar') return;
-              bars++;
-              expect(Math.min(q.plateW, q.plateH)).toBeGreaterThanOrEqual(size);
-            },
+            targetSize,
+            onTick: (w) => smallest(w, seen),
           });
-          expectClean(run, LESSONS[id] as LessonSpec, `${unit} ${id} target ${level}`);
-          expect(bars > 0, id).toBe(id !== 'u4-open' && id !== 'u9-open');
+          expectClean(run, LESSONS[id] as LessonSpec, `${unit} ${id} target ${targetSize}`);
+          // Strings on plates have no bar to size.
+          if (id === 'u4-open' || id === 'u9-open') expect(seen.min, id).toBe(Infinity);
+          else expect(seen.min, id).toBeGreaterThanOrEqual(targetSize);
           expect(asks(run), id).toEqual(asks(standard));
           expect(run.stats, id).toEqual(standard.stats);
           expect(run.memory, id).toEqual(standard.memory);
         }
       }
     });
+
+    it(`${unit}: a Qualification is shot at the standard bar whatever is set`, () => {
+      const rifle = rifleOf(unit === 'mil' ? 0 : 1, unit, 'ffp', 'imperial');
+      const click = toMils(unit === 'mil' ? 0.1 : 0.25, unit);
+      for (const id of ['u1-test', 'u7-test']) {
+        const standard = play(`qual:${id}`, id, { rifle });
+        for (const targetSize of bigger(unit)) {
+          const seen = { min: Infinity };
+          const run = play(`qual:${id}`, id, {
+            rifle,
+            targetSize,
+            onTick: (w) => smallest(w, seen),
+          });
+          expect(seen.min, id).toBeCloseTo(2 * click, 5);
+          expect(run.hash, id).toBe(standard.hash);
+        }
+      }
+    });
   }
 
-  it('a turret sent two clicks high fails a Qualification on the standard bar and passes on a bigger one', () => {
-    const run = (target: number): SimRun =>
-      play('two-clicks', 'u1-test', { turrets: true, target }, twoClicksHigh());
-    const standard = run(0);
-    expect(standard.result.outcome).toBe('death');
+  it('a turret sent two clicks high misses on the standard bar and hits on every bigger one', () => {
+    const run = (id: string, targetSize?: number): SimRun =>
+      play('two-clicks', id, { turrets: true, targetSize }, twoClicksHigh());
+    const standard = run('u1-peek');
     expect(standard.stats.hits).toBe(0);
     // 0.4 mil is two clicks to each side: on the edge, and the edge is a hit.
-    for (let level = 1; level < TARGET_LEVELS; level++) {
-      const big = run(level);
-      expect(big.result.outcome, `target ${level}`).toBe('victory');
-      expect(big.stats.hits, `target ${level}`).toBe(big.stats.shots);
+    for (const targetSize of bigger('mil')) {
+      const big = run('u1-peek', targetSize);
+      expect(big.result.outcome, `target ${targetSize}`).toBe('victory');
+      expect(big.stats.hits, `target ${targetSize}`).toBe(big.stats.shots);
+      // The Qualification is not moved by it: three misses and a cease-fire.
+      const qual = run('u1-test', targetSize);
+      expect(qual.result.outcome, `target ${targetSize}`).toBe('death');
+      expect(qual.stats.hits, `target ${targetSize}`).toBe(0);
     }
   });
 });

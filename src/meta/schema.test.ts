@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { STAGE } from '../content/course';
-import { TARGET_LEVELS } from '../content/grading';
+import {
+  STANDARD_TARGET_SIZE,
+  TARGET_SIZE_MAX,
+  TARGET_SIZE_MIN,
+  TARGET_SIZES,
+} from '../content/grading';
 import { ITEM_COUNT, ITEMS, itemByKey } from '../content/items';
 import { DEFAULT_RIFLE, FIELD_LIMITS, MAX_PROFILES } from '../content/loads';
 import { SRS } from '../content/srs';
@@ -116,20 +121,24 @@ describe('normalize', () => {
   });
 
   it('keeps the target size, and gives anything else (and saves from before it) the standard bar', () => {
-    expect(DEFAULT_SETTINGS.target).toBe(0);
-    for (let level = 0; level < TARGET_LEVELS; level++) {
-      expect(normalize({ settings: { target: level } }).settings.target).toBe(level);
-    }
+    const size = (settings: unknown): number => normalize({ settings }).settings.targetSize;
+    expect(DEFAULT_SETTINGS.targetSize).toBe(STANDARD_TARGET_SIZE);
+    for (const mils of [0.2, 0.4, 0.6, 1, TARGET_SIZE_MIN])
+      expect(size({ targetSize: mils })).toBe(mils);
     // An older save has no such field.
-    expect(normalize({ settings: { input: 'turrets' } }).settings.target).toBe(0);
-    expect(normalize({ settings: { target: TARGET_LEVELS } }).settings.target).toBe(
-      TARGET_LEVELS - 1,
-    );
-    expect(normalize({ settings: { target: -3 } }).settings.target).toBe(0);
-    for (const bad of [1.5, '2', true, null, NaN, Infinity, [1], {}]) {
-      expect(normalize({ settings: { target: bad } }).settings.target, String(bad)).toBe(0);
+    expect(size({ input: 'turrets' })).toBe(STANDARD_TARGET_SIZE);
+    expect(size({ targetSize: 9 })).toBe(TARGET_SIZE_MAX);
+    expect(size({ targetSize: -3 })).toBe(TARGET_SIZE_MIN);
+    for (const bad of ['0.6', true, null, NaN, Infinity, [1], {}]) {
+      expect(size({ targetSize: bad }), String(bad)).toBe(STANDARD_TARGET_SIZE);
     }
-    const s = normalize({ settings: { target: 2, input: 'turrets' } });
+    // For a day it was saved as `target`, a place in the list: that place's size is kept.
+    TARGET_SIZES.mil.forEach((mils, i) => expect(size({ target: i })).toBe(mils));
+    expect(size({ target: 7 })).toBe(STANDARD_TARGET_SIZE);
+    expect(size({ target: 1.5 })).toBe(STANDARD_TARGET_SIZE);
+    expect(size({ target: 2, targetSize: 0.4 })).toBe(0.4);
+    expect(normalize({ settings: { target: 2 } }).settings).not.toHaveProperty('target');
+    const s = normalize({ settings: { targetSize: 0.6, input: 'turrets' } });
     expect(normalize(JSON.parse(JSON.stringify(s))).settings).toEqual(s.settings);
   });
 

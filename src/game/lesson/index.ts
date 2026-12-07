@@ -4,6 +4,7 @@
 // cease-fire, Cold Bore and the Match's stages, tells Mirage when to speak, and ends the
 // string. It never touches `world.shot`: the shot module does, and the director listens.
 import { LESSON_TARGETS, MISSES_KEPT, STAGE } from '../../content/course';
+import { STANDARD_TARGET_SIZE } from '../../content/grading';
 import { ITEMS } from '../../content/items';
 import { SRS } from '../../content/srs';
 import { TIMING } from '../../content/timing';
@@ -528,7 +529,9 @@ function nextQuestion(w: World, d: Director): Question | null {
       d.asked[partner] = 1;
       q = wholeQuestion(mill ? item : partner, mill ? partner : item, w.solver, w.rng);
     } else {
-      q = questionForItem(item, w.solver, w.rng, w.target);
+      // A Qualification is shot at the standard bar, whatever size the player has set.
+      const size = spec.kind === 'test' ? STANDARD_TARGET_SIZE : w.targetSize;
+      q = questionForItem(item, w.solver, w.rng, size);
     }
   }
   d.fallback =

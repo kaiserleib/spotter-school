@@ -13,7 +13,7 @@ import {
   world,
 } from './helpers';
 
-// The TARGET setting: the gauge bars are as big as the player says, and the impact on the
+// The TARGET SIZE setting: the gauge bars are as big as the player says, and the impact on the
 // bar is still the grade.
 
 const SHOTS = process.env.TARGET_SHOTS;
@@ -47,7 +47,7 @@ async function twoClicksOver(page: Page): Promise<{ right: boolean; hit: boolean
   return waitForGrade(page, counted);
 }
 
-test('TARGET in settings: two clicks out misses the standard bar and hits a 0.6 mil one', async ({
+test('TARGET SIZE in settings: two clicks out misses the standard bar, hits a 0.6 mil one, and still fails a Qualification', async ({
   page,
 }, info) => {
   const errors = collectErrors(page);
@@ -69,9 +69,9 @@ test('TARGET in settings: two clicks out misses the standard bar and hits a 0.6 
   await waitForScene(page, 'PauseOverlay');
   await tapItem(page, 'PauseOverlay', 'settings');
   await waitForScene(page, 'SettingsOverlay');
-  expect(await itemIds(page)).toContain('target');
-  await tapItem(page, 'SettingsOverlay', 'target');
-  await tapItem(page, 'SettingsOverlay', 'target');
+  expect(await itemIds(page)).toContain('targetSize');
+  await tapItem(page, 'SettingsOverlay', 'targetSize');
+  await tapItem(page, 'SettingsOverlay', 'targetSize');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${info.project.name}-settings.png` });
   await tapItem(page, 'SettingsOverlay', 'done');
   await waitForScene(page, 'PauseOverlay');
@@ -92,5 +92,12 @@ test('TARGET in settings: two clicks out misses the standard bar and hits a 0.6 
   expect(hit.hit).toBe(true);
   expect(hit.right).toBe(true);
   expect((await shot(page)).grade?.impactY).toBeCloseTo(0.2, 3);
+
+  // A Qualification is shot at the standard bar, whatever size is set.
+  await launch(page, 'u1-test');
+  await expect.poll(async () => (await world(page)).counted, { message: 'a new string' }).toBe(0);
+  await waitForStep(page, 0);
+  expect(await barHeight(page)).toBeCloseTo(0.2, 3);
+  expect((await twoClicksOver(page)).hit).toBe(false);
   expect(errors).toEqual([]);
 });
