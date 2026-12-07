@@ -19,14 +19,21 @@ import {
   type PadKey,
   type PadState,
 } from '../../ui/pad';
-import { drawTurret, turretDrumAt, type TurretKind, type TurretView } from '../../ui/turret';
+import {
+  drawTurret,
+  drawTurretStrip,
+  turretDrumAt,
+  type TurretKind,
+  type TurretView,
+} from '../../ui/turret';
 import type { GameModule } from '../module';
 import { dialMax, dialMin } from '../shot';
 import {
   buildMode,
   cardLive,
   emptyEntryText,
-  entrySide,
+  entryCaret,
+  entryPrefix,
   entryText,
   nextLive,
   OPT_CMDS,
@@ -67,6 +74,7 @@ interface PadRun {
   next: boolean;
   card: boolean;
   dial: TurretKind | null;
+  both: boolean;
   /** Where the drum is drawn, clicks: it eases to `shot.clicks`, and when that was last done. */
   pos: number;
   posT: number;
@@ -102,6 +110,7 @@ function create(w: World): PadRun {
     next: false,
     card: false,
     dial: null,
+    both: false,
     pos: 0,
     posT: 0,
     pressed: null,
@@ -120,7 +129,13 @@ function create(w: World): PadRun {
     const side = s.side;
     s.text = e.text;
     s.side = e.side;
-    if (w.shot.dial) {
+    if (w.shot.both) {
+      // A key is down if a key did it; a swipe presses nothing.
+      const c = w.input.cmd;
+      if (c === 'left' || c === 'right') {
+        if (e.side !== side) press(w, s, PAD_SIDE_CMD);
+      } else if (c !== null && c !== 'enter') press(w, s, c);
+    } else if (w.shot.dial) {
       // The dial moved: a key is only down if a key moved it (not a swipe).
       const c = w.input.cmd;
       if (c === 'left' || c === 'right' || c === 'back') press(w, s, c);
@@ -163,7 +178,8 @@ function sync(w: World): PadRun {
     s.grade === shot.grade &&
     s.next === next &&
     s.card === card &&
-    s.dial === dial
+    s.dial === dial &&
+    s.both === shot.both
   ) {
     return s;
   }
@@ -174,7 +190,8 @@ function sync(w: World): PadRun {
   s.next = next;
   s.card = card;
   s.dial = dial;
-  s.mode = buildMode(padKindOf(shot), card, dial);
+  s.both = shot.both;
+  s.mode = buildMode(padKindOf(shot), card, dial, shot.both);
   const e = entryText(w, s.entry);
   if (e.truth !== '') {
     s.truthX =
@@ -199,7 +216,9 @@ export function padEntry(w: World): EntryText {
   const e = s.entry;
   if (e.typing) {
     e.value = w.shot.entry;
-    if (s.mode.sideLive || s.mode.turret?.kind === 'wind') e.prefix = entrySide(w.shot);
+    e.caret = entryCaret(w.shot);
+    const step = w.shot.q?.steps[w.shot.step];
+    if (step) e.prefix = entryPrefix(w.shot, step);
   }
   return e;
 }
@@ -218,7 +237,7 @@ export function cmdAt(w: World, x: number, y: number): Cmd | null {
   const shot = w.shot;
   const k: PadKey | null = padKeyAt(m.keys, x, y);
   if (k && m.live.has(k.cmd)) {
-    if (k.cmd === PAD_SIDE_CMD && !m.turret) return shot.side < 0 ? 'right' : 'left';
+    if (k.cmd === PAD_SIDE_CMD && k.kind !== 'nudge') return shot.side < 0 ? 'right' : 'left';
     if (k.cmd === 'enter' && m.kind === 'next') return 'next';
     return k.cmd;
   }
@@ -255,6 +274,9 @@ const KEYS: Readonly<Record<string, Cmd>> = {
   Backspace: 'back',
   KeyL: 'left',
   KeyR: 'right',
+  // An elevation's direction: down is the side key's `left`, up its `right`.
+  KeyD: 'left',
+  KeyU: 'right',
   Enter: 'enter',
   NumpadEnter: 'enter',
   Space: 'next',
@@ -283,6 +305,9 @@ export function cmdForKeyIn(w: World, code: string): Cmd | null {
     const opt = i >= 0 && i < m.options ? (OPT_CMDS[i] as Cmd) : null;
     return opt && m.live.has(opt) ? opt : null;
   }
+  // `U` / `D` are an elevation's; `L` / `R` a hold's, and the nudges of either turret.
+  if ((code === 'KeyU' || code === 'KeyD') && m.kind !== 'elev') return null;
+  if ((code === 'KeyL' || code === 'KeyR') && m.kind === 'elev' && m.sideLive) return null;
   if (!m.live.has(c === 'right' ? PAD_SIDE_CMD : c)) return null;
   if (c === 'enter' && m.kind === 'next') return 'next';
   return c;
@@ -322,6 +347,7 @@ function draw(w: World, r: Renderer, alpha: number): void {
   padState.pressed = down ? s.pressed : null;
   padState.disabled = m.disabled;
   padState.side = m.sideLive ? w.shot.side : 0;
+  padState.vertical = m.vertical;
   padState.enterLabel = m.enterLabel;
   drawPad(r, m.keys, padState);
   if (m.turret) {
@@ -333,7 +359,8 @@ function draw(w: World, r: Renderer, alpha: number): void {
     view.min = dialMin(step, view.unit);
     view.max = dialMax(step, view.unit);
     view.dimmed = m.kind === 'wait' || m.kind === 'next';
-    drawTurret(r, m.turret.drum, view);
+    if (m.turret.strip) drawTurretStrip(r, m.turret.drum, view);
+    else drawTurret(r, m.turret.drum, view);
   } else {
     s.pos = 0;
   }

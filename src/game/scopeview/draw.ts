@@ -586,5 +586,6 @@ export function drawBezel(w: World, r: Renderer): void {
   ring(r, R + BEZEL, R, DUSK.outline);
   ring(r, R + BEZEL - 1, R + 1, DUSK.base);
   plaque(r, READOUT.lowX, 23, w.shot.zoom === 2 ? 'HIGH' : 'LOW');
-  plaque(r, READOUT.elevX, 23, s.dialedText);
+  // `D 1.75` is wider than a come-up: the plaque grows to hold it.
+  plaque(r, READOUT.elevX, Math.max(23, s.dialedW), s.dialedText);
 }

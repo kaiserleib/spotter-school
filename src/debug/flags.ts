@@ -27,6 +27,8 @@ export interface DebugFlags {
   readonly mute: boolean;
   /** Strings are played on the turrets whatever the INPUT setting says. */
   readonly turrets: boolean;
+  /** Strings are played with a turret and the number keys together, whatever INPUT says. */
+  readonly both: boolean;
 }
 
 function num(v: string | null): number | null {
@@ -53,6 +55,7 @@ export function parseFlags(search: string, dev: boolean): DebugFlags {
     save: dev && (save === 'fresh' || save === 'mid' || save === 'all') ? save : null,
     mute: dev && q.has('mute'),
     turrets: dev && q.has('turrets'),
+    both: dev && q.has('both'),
   });
 }
 

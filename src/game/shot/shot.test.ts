@@ -123,7 +123,7 @@ describe('typing', () => {
     expect(game.world.shot.entry).toBe('5851');
   });
 
-  it('the side keys work on a typed wind only', () => {
+  it('the side keys pick a typed wind’s side, and an elevation’s direction', () => {
     const wind = asked((g) => windDopeQ(g.world, 600, 9));
     const log = record(wind.world, ['entryChanged']);
     tick(wind, 'right');
@@ -131,9 +131,53 @@ describe('typing', () => {
     tick(wind, 'left');
     expect(wind.world.shot.side).toBe(-1);
     expect(log).toEqual([{ type: 'entryChanged', data: { text: '', side: -1 } }]);
+    // On an elevation `left` is down and `right` is up.
     const dope = asked((g) => dopeQ(g.world, 600));
+    const dlog = record(dope.world, ['entryChanged']);
+    tick(dope, 'right');
+    expect(dlog.length).toBe(0);
     tick(dope, 'left');
+    expect(dope.world.shot.side).toBe(-1);
+    expect(dlog).toEqual([{ type: 'entryChanged', data: { text: '', side: -1 } }]);
+    tick(dope, 'right');
     expect(dope.world.shot.side).toBe(1);
+    // A range and a reading have neither.
+    for (const make of [
+      (g: Game) => millQ(g.world, 'ipsc', 500),
+      (g: Game) => readQ(g.world, 'ipsc', 500),
+    ]) {
+      const other = asked(make);
+      tick(other, 'left');
+      expect(other.world.shot.side).toBe(1);
+    }
+  });
+
+  it('an elevation typed down is said as a negative angle, and one typed up as before', () => {
+    for (const rifle of [undefined, moaRifle()]) {
+      const down = asked((g) => dopeQ(g.world, 600), rifle ? { rifle } : {});
+      const unit = down.world.rifle.scope.unit;
+      type(down, unit === 'mil' ? '0.5' : '1.75');
+      tick(down, 'left');
+      tick(down, 'enter');
+      expect(down.world.shot.said.elev).toBeCloseTo(-toMils(unit === 'mil' ? 0.5 : 1.75, unit), 12);
+      expect(down.world.shot.dialed).toBe(down.world.shot.said.elev);
+    }
+    const zero = asked((g) => dopeQ(g.world, 600));
+    tick(zero, 'left');
+    type(zero, '0');
+    tick(zero, 'enter');
+    expect(Object.is(zero.world.shot.said.elev, 0)).toBe(true);
+  });
+
+  it('a new question starts up again', () => {
+    const game = asked((g) => dopeQ(g.world, 600));
+    tick(game, 'left');
+    type(game, '9');
+    tick(game, 'enter');
+    waitOut(game, 'flight');
+    waitOut(game, 'feedback');
+    askQuestion(game.world, dopeQ(game.world, 600));
+    expect(game.world.shot.side).toBe(1);
   });
 
   it('enter needs something typed', () => {

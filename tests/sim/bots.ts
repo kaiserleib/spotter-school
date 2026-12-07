@@ -12,7 +12,7 @@ import { TIMING } from '../../src/content/timing';
 import { createRng, type Rng } from '../../src/engine/rng';
 import { dialMax, dialMin } from '../../src/game/shot';
 import { formatAngle, roundToClick } from '../../src/optics';
-import type { Cmd, Question, Shot, StepKind } from '../../src/sim/types';
+import type { AngleUnit, Cmd, Question, Shot, StepKind } from '../../src/sim/types';
 import type { World } from '../../src/sim/world';
 
 export interface Bot {
@@ -102,7 +102,7 @@ export const SPIN_CLICKS = 3;
 
 /** What a bot means to answer the step on show with. */
 interface Answer {
-  /** A typed step: the entry to make, and the side to pick (0: the step has none). */
+  /** A typed step: the entry to make, and the side to pick (0: the step has none). An elevation's is down / up. */
   text: string;
   side: -1 | 0 | 1;
   /** A choice step: the option. */
@@ -113,6 +113,12 @@ interface Answer {
 }
 
 type Plan = (w: World, step: StepKind, out: Answer) => void;
+
+/** An elevation as it is entered: the amount, and down (-1) or up (1) on the side key. */
+function wantElev(out: Answer, mils: number, unit: AngleUnit): void {
+  out.text = formatAngle(Math.abs(mils), unit);
+  out.side = mils < 0 && Number(out.text) !== 0 ? -1 : 1;
+}
 
 const OPTS: readonly Cmd[] = ['opt0', 'opt1', 'opt2', 'opt3'];
 const DIGITS: readonly Cmd[] = ['d0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9'];
@@ -131,7 +137,7 @@ const truePlan: Plan = (w, step, out) => {
   const unit = w.rifle.scope.unit;
   out.side = 0;
   if (step === 'range') out.text = String(Math.round(t.range));
-  else if (step === 'elev') out.text = formatAngle(t.elev, unit);
+  else if (step === 'elev') wantElev(out, t.elev, unit);
   else if (step === 'reading') out.text = formatAngle(t.reading, unit);
   else if (step === 'windTyped') {
     out.text = formatAngle(Math.abs(t.wind), unit);
@@ -151,7 +157,7 @@ const wrongPlan: Plan = (w, step, out) => {
   const unit = w.rifle.scope.unit;
   out.side = 0;
   if (step === 'range') out.text = String(Math.round(t.range * 1.3));
-  else if (step === 'elev') out.text = formatAngle(t.elev + 1, unit);
+  else if (step === 'elev') wantElev(out, t.elev + 1, unit);
   else if (step === 'reading') out.text = formatAngle(t.reading + 1, unit);
   else if (step === 'windTyped') {
     out.text = formatAngle(Math.abs(t.wind) + 1, unit);
@@ -195,6 +201,14 @@ function dialToward(w: World, step: StepKind, want: Answer): void {
   const turn = Math.max(-SPIN_CLICKS, Math.min(SPIN_CLICKS, to - s.clicks));
   if (turn === 0) w.input.cmd = 'enter';
   else w.input.clicks = turn;
+}
+
+/**
+ * Whether the step on show is dialed. With the number keys beside the turret (`shot.both`)
+ * a bot takes turns: it types the even questions and dials the odd ones.
+ */
+export function dialsNow(s: Shot): boolean {
+  return s.dial && (!s.both || s.count % 2 === 1);
 }
 
 /** Drags the view towards the hold; `enter` once it is laid. */
@@ -254,7 +268,7 @@ function answerer(name: string, god: boolean, reactTicks: number, plan: Plan): B
         return;
       }
       plan(w, step, want);
-      if (s.dial) dialToward(w, step, want);
+      if (dialsNow(s)) dialToward(w, step, want);
       else if (isTyped(step)) w.input.cmd = typeToward(s, want);
       else if (step === 'windHold') layToward(w, want);
       else w.input.cmd = want.opt;
@@ -457,8 +471,9 @@ export function learnerBot(skill: BotSkill, opts: LearnerOptions = {}): LearnerB
     if (step === 'range') {
       want.text = String(Math.max(1, Math.round(t.range * (1 + spread(LEARNER.rangeErr)))));
     } else if (step === 'elev') {
-      const v = roundToClick(Math.max(0, t.elev + spread(LEARNER.angleErr)), unit);
-      want.text = formatAngle(v, unit);
+      // A come-up is never guessed below zero; a range inside the zero may be guessed either way.
+      const guess = t.elev + spread(LEARNER.angleErr);
+      wantElev(want, roundToClick(t.elev < 0 ? guess : Math.max(0, guess), unit), unit);
     } else if (step === 'reading') {
       // A reading is off in proportion: nobody misreads half a mil by 0.4.
       const by = LEARNER.angleErr * Math.min(1, t.reading / 1.5);
@@ -548,7 +563,7 @@ export function learnerBot(skill: BotSkill, opts: LearnerOptions = {}): LearnerB
           return;
         }
       }
-      if (s.dial) dialToward(w, step, want);
+      if (dialsNow(s)) dialToward(w, step, want);
       else if (isTyped(step)) {
         if (!opts.hurry && read > 0) {
           read--;

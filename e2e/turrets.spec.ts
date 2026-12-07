@@ -72,9 +72,15 @@ test('TURRETS in settings, then u1-open dialed by touch to the results', async (
       const drum = l.parts.find((p) => p.id === 'turret');
       expect(drum).toBeDefined();
       expect(l.parts.map((p) => p.id)).not.toContain('key-d7');
-      // It never goes below zero: a swipe the wrong way turns nothing.
+      // It dials down through zero (a range inside the zero range): the side is its
+      // direction, and ZERO brings it back.
       await swipeTurret(page, -8);
-      expect((await turretProbe(page))?.clicks).toBe(0);
+      expect((await turretProbe(page))?.clicks).toBe(-8);
+      const below = await shot(page);
+      expect([below.entry, below.side]).toEqual([angleText(0.8, s.unit), -1]);
+      expect(below.dialed).toBeCloseTo(-0.8, 6);
+      await tapKey(page, 'back');
+      await expect.poll(async () => (await turretProbe(page))?.clicks).toBe(0);
       // On a turret step the arrow keys are the turret's, not the view's: one click, or ten.
       const clicks = async (): Promise<number | undefined> => (await turretProbe(page))?.clicks;
       await page.keyboard.press('ArrowRight');
@@ -184,6 +190,8 @@ test('TURRETS picked in onboarding: a MOA wind dialed left, a flick, and back to
   await waitForScene(page, 'PauseOverlay');
   await tapItem(page, 'PauseOverlay', 'settings');
   await waitForScene(page, 'SettingsOverlay');
+  // TURRETS, BOTH, PAD: two taps round.
+  await tapItem(page, 'SettingsOverlay', 'input');
   await tapItem(page, 'SettingsOverlay', 'input');
   await tapItem(page, 'SettingsOverlay', 'done');
   await waitForScene(page, 'PauseOverlay');

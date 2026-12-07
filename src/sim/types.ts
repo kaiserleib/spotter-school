@@ -17,9 +17,10 @@ export const WORLD_H = 400;
 
 /**
  * One press. `d0`..`d9`, `dot`, `back` edit the entry. `left` / `right` pick the wind
- * hold's side. `enter` submits the step (SEND, on a hold step). On a step answered on a
+ * hold's side, and on an elevation step its direction (`left` down, `right` up). `enter` submits the step (SEND, on a hold step). On a step answered on a
  * turret (`shot.dial`) `left` / `right` turn it one click down / up and `back` returns it
- * to zero. `card` opens or shuts
+ * to zero; with the number keys beside the turret (`shot.both`) they are the pad's again.
+ * `card` opens or shuts
  * the dope card. `zoom` flips the power. `next` skips a wait. `opt0`..`opt3` answer a
  * choice step by option index.
  */
@@ -243,14 +244,26 @@ export interface Shot {
   /**
    * What is typed so far for this step, e.g. "58", "0.8". At most 5 characters typed. On a
    * turret step it is what the turret reads, to the click: "5.3", "13.25" (up to "100.00").
+   * On a `both` step it is whichever was done last, and '' until either is.
    */
   entry: string;
-  /** Wind side picked for a typed hold: -1 left, 1 right. On a turret it follows the dial. */
+  /**
+   * Wind side picked for a typed hold: -1 left, 1 right. On an `elev` step it is the
+   * elevation's direction: -1 down (a range inside the zero range), 1 up. On a turret it
+   * follows the dial.
+   */
   side: -1 | 1;
   /** This step is answered on a turret, not typed (`world.turrets` when it was asked). */
   dial: boolean;
   /** Where the turret stands, clicks from zero, signed (windage: + = right). 0 off a turret. */
   clicks: number;
+  /**
+   * The number keys are up beside the turret (`world.both` when the step was asked): the
+   * entry can be typed or dialed, and the turret follows whatever is typed.
+   */
+  both: boolean;
+  /** On a `both` step: the entry on show was typed, so the next digit adds to it. A dialed one is replaced. */
+  typed: boolean;
   /** Where the reticle's centre points, relative to the plate's centre, mils. */
   aimX: number;
   aimY: number;

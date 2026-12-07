@@ -4,7 +4,7 @@ import type { Solver } from '../ballistics';
 import { CLOCK_VALUE_NAMES } from '../content/grading';
 import { CARD_RANGES } from '../content/items';
 import { PLATES } from '../content/plates';
-import { formatAngle, millConstant, roundToClick } from '../optics';
+import { formatAngle, formatElev, millConstant, roundToClick } from '../optics';
 import type { AngleUnit, UnitSystem } from '../sim/types';
 import { measure } from './font';
 import { INK, PAPER, RUST, STRENGTH_TINTS } from './palette';
@@ -14,8 +14,10 @@ import type { Renderer, TextOpts } from './renderer';
 export interface CardRow {
   /** Yards or metres. */
   range: number;
-  /** Come-up, in the scope's unit, to its click. */
+  /** Come-up, in the scope's unit, to its click; inside the zero range it is down: `D 0.5`. */
   elev: string;
+  /** The same for the strip's narrow columns: `D0.5`, closed up. */
+  elevStrip: string;
   /** Hold for the reference wind at full value, in the scope's unit, to its click. */
   wind: string;
   /** Inches to 0.1, or whole cm; negative is below the line of sight. */
@@ -47,9 +49,11 @@ export function cardRows(solver: Solver, from: number, to: number, step: number)
     const p = solver.at(range);
     const elevMils = roundToClick(p.elev, unit);
     const windMils = roundToClick(p.windRef, unit);
+    const elev = formatElev(elevMils, unit);
     out.push({
       range,
-      elev: noNegativeZero(formatAngle(elevMils, unit)),
+      elev,
+      elevStrip: elev.replace(' ', ''),
       wind: noNegativeZero(formatAngle(windMils, unit)),
       drop: noNegativeZero(imperial ? p.drop.toFixed(1) : p.drop.toFixed(0)),
       vel: String(Math.round(p.vel)),
@@ -207,7 +211,7 @@ function drawDopePage(r: Renderer, x: number, y: number, d: CardStripData): void
     r.text(STRIP_HEADS[c] as string, cx, y + 2, textOpts);
     const row = rowAt(d.rows, range);
     if (row) {
-      r.text(row.elev, cx, y + 13, textOpts);
+      r.text(row.elevStrip, cx, y + 13, textOpts);
       r.text(row.wind, cx, y + 27, textOpts);
     }
     if (range === highlight) ringX = cx0;

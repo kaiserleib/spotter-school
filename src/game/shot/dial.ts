@@ -13,14 +13,15 @@ export function clicksPerWhole(unit: AngleUnit): number {
   return Math.round(1 / CLICK[unit]);
 }
 
-/** The highest click of a turret: elevation runs 0..max, windage −max..max. */
+/** The highest click of a turret: elevation runs a little below zero..max, windage −max..max. */
 export function dialMax(step: StepKind, unit: AngleUnit): number {
   const travel = step === 'elev' ? TURRET.elevMax[unit] : TURRET.windMax[unit];
   return Math.round(travel / CLICK[unit]);
 }
 
 export function dialMin(step: StepKind, unit: AngleUnit): number {
-  return step === 'elev' ? 0 : -dialMax(step, unit);
+  if (step === 'elev') return -Math.round(TURRET.elevDown[unit] / CLICK[unit]);
+  return -dialMax(step, unit);
 }
 
 /**

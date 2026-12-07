@@ -2,6 +2,7 @@
 // options and the aim, flies the shot with the solver, grades it (grade.ts) and shows the
 // feedback. Nothing here touches memory, XP or misses: the director hears `questionGraded`.
 import { GRADING, SCOPE_VIEW } from '../../content/grading';
+import { CLICK } from '../../content/reticles';
 import { TIMING } from '../../content/timing';
 import { TURRET } from '../../content/turret';
 import { clamp } from '../../engine/math';
@@ -66,9 +67,12 @@ const dialSounds = new WeakMap<World, DialSound>();
 /** Clears the entry for a step, and stands the turret at zero when the step is dialed. */
 function beginStep(w: World, step: StepKind): void {
   const s = w.shot;
-  s.dial = w.turrets && isDialStep(step);
+  s.both = w.both && isDialStep(step);
+  s.dial = s.both || (w.turrets && isDialStep(step));
   s.clicks = 0;
-  s.entry = s.dial ? dialText(0, w.rifle.scope.unit) : '';
+  s.typed = false;
+  // With the keys beside it the entry starts empty, as on the pad: the turret is at zero.
+  s.entry = s.dial && !s.both ? dialText(0, w.rifle.scope.unit) : '';
   if (s.dial) {
     s.side = 1;
     if (step === 'elev') s.dialed = 0;
@@ -87,8 +91,11 @@ function turnDial(w: World, step: StepKind, delta: number, zero: boolean): void 
   if (to === from) return;
   s.clicks = to;
   s.entry = dialText(to, unit);
-  if (step === 'elev') s.dialed = toMils(Number(s.entry), unit);
-  else s.side = to < 0 ? -1 : 1;
+  s.typed = false;
+  // Below zero the elevation turret is dialed down: the sign is the side, as on windage.
+  if (step === 'elev') s.dialed = Math.sign(to) * toMils(Number(s.entry), unit) + 0;
+  // Beside the keys, a turret brought back to zero keeps the side its key shows.
+  if (to !== 0 || !s.both) s.side = to < 0 ? -1 : 1;
   w.events.emit('entryChanged', { text: s.entry, side: s.side });
   // A fast spin is many clicks a tick: one is heard per `soundGap`, and it is the heavy
   // one when a whole-number mark went by since the last click heard.
@@ -238,7 +245,9 @@ function typedStep(w: World, q: Question, step: StepKind, cmd: Cmd): void {
       s.said.range = value;
       // A whole shot: the turret is dialed for the range said, and the readout shows it.
       if (q.kind === 'whole') s.dialed = roundToClick(w.solver.at(value).elev, unit);
-    } else if (step === 'elev') s.said.elev = value = toMils(typed, unit);
+    }
+    // Signed like a hold: `side` −1 is down (a range inside the zero), and `+ 0` keeps zero 0.
+    else if (step === 'elev') s.said.elev = value = s.side * toMils(typed, unit) + 0;
     else if (step === 'reading') s.said.reading = value = toMils(typed, unit);
     // `+ 0`: a zero hold to the left is 0, not -0.
     else s.said.wind = value = s.side * toMils(typed, unit) + 0;
@@ -247,7 +256,8 @@ function typedStep(w: World, q: Question, step: StepKind, cmd: Cmd): void {
   }
   if (cmd === 'left' || cmd === 'right') {
     const side = cmd === 'left' ? -1 : 1;
-    if (step !== 'windTyped' || side === s.side) return;
+    // The side key: L / R of a hold, D / U of an elevation.
+    if ((step !== 'windTyped' && step !== 'elev') || side === s.side) return;
     s.side = side;
     entryChanged(w, 'key');
     return;
@@ -255,6 +265,68 @@ function typedStep(w: World, q: Question, step: StepKind, cmd: Cmd): void {
   const next = editEntry(s.entry, cmd, step === 'range' ? RANGE_ENTRY : ANGLE_ENTRY[unit]);
   if (next === s.entry) return;
   s.entry = next;
+  entryChanged(w, cmd === 'back' ? 'key_back' : 'key');
+}
+
+/** On a `both` step the turret stands at whatever is typed: the nearest click, inside its travel. */
+function followEntry(w: World, step: StepKind): void {
+  const s = w.shot;
+  const unit = w.rifle.scope.unit;
+  // '' and '0.' are zero; '5.' is 5.
+  const v = Number(s.entry);
+  const n = Number.isFinite(v) ? Math.round(v / CLICK[unit]) : 0;
+  const mag = Math.min(n, s.side < 0 ? -dialMin(step, unit) : dialMax(step, unit));
+  s.clicks = s.side * mag + 0;
+  if (step === 'elev') s.dialed = s.side * toMils(Number(dialText(mag, unit)), unit) + 0;
+}
+
+/** On a `both` step the side key was pressed: the turret crosses zero. */
+function followSide(w: World, step: StepKind): void {
+  const s = w.shot;
+  const unit = w.rifle.scope.unit;
+  if (s.typed || s.entry === '') {
+    followEntry(w, step);
+    return;
+  }
+  // A dialed number is what the turret reads, so it stays inside the travel on that side.
+  const mag = Math.min(Math.abs(s.clicks), s.side < 0 ? -dialMin(step, unit) : dialMax(step, unit));
+  s.clicks = s.side * mag + 0;
+  if (dialText(mag, unit) !== s.entry) {
+    s.entry = dialText(mag, unit);
+    w.events.emit('entryChanged', { text: s.entry, side: s.side });
+  }
+  if (step === 'elev') s.dialed = s.side * toMils(Number(s.entry), unit) + 0;
+}
+
+/**
+ * A press on a step that has a turret and the number keys (`shot.both`). Typing edits the
+ * entry by the pad's rules and the turret follows, without a click: only a turret turned
+ * by hand is heard. ENTER goes through `typedStep` like everything else.
+ */
+function bothStep(w: World, q: Question, step: StepKind, cmd: Cmd): void {
+  const s = w.shot;
+  const unit = w.rifle.scope.unit;
+  if (cmd === 'enter') {
+    // Nothing typed is the turret at zero, and a turret can be sent at zero.
+    if (s.entry === '') s.entry = dialText(s.clicks, unit);
+    typedStep(w, q, step, cmd);
+    return;
+  }
+  if (cmd === 'left' || cmd === 'right') {
+    // The side key: the turret goes across zero to the same amount (or to its stop).
+    const was = s.side;
+    typedStep(w, q, step, cmd);
+    if (s.side !== was) followSide(w, step);
+    return;
+  }
+  const edits = cmd === 'back' || cmd === 'dot' || (cmd.length === 2 && cmd.charCodeAt(0) === 100);
+  if (!edits) return;
+  // A number that was dialed is not added to: the first key starts afresh, and BACK clears it.
+  const next = editEntry(s.typed ? s.entry : '', cmd, ANGLE_ENTRY[unit]);
+  if (next === s.entry && (s.typed || next === '')) return;
+  s.entry = next;
+  s.typed = true;
+  followEntry(w, step);
   entryChanged(w, cmd === 'back' ? 'key_back' : 'key');
 }
 
@@ -292,8 +364,11 @@ function ask(w: World, q: Question): void {
   const step = q.steps[s.step] as StepKind;
   if (s.dial) {
     // The swipe's clicks, and the nudge keys: `left` is one click down, `right` one up.
-    const turn = input.clicks + (cmd === 'right' ? 1 : cmd === 'left' ? -1 : 0);
-    if (turn !== 0 || cmd === 'back') turnDial(w, step, turn, cmd === 'back');
+    // Beside the number keys there are no nudges: `left` / `right` are the side, `back` edits.
+    const nudge = s.both ? 0 : cmd === 'right' ? 1 : cmd === 'left' ? -1 : 0;
+    const zero = cmd === 'back' && !s.both;
+    const turn = input.clicks + nudge;
+    if (turn !== 0 || zero) turnDial(w, step, turn, zero);
   }
   if (cmd === null) return;
   if (cmd === 'zoom') {
@@ -303,7 +378,8 @@ function ask(w: World, q: Question): void {
     w.events.emit('sfx', { id: 'zoom' });
     return;
   }
-  if (s.dial) {
+  if (s.both) bothStep(w, q, step, cmd);
+  else if (s.dial) {
     // The dial keeps the entry and the side as typing would: the same code takes them.
     if (cmd === 'enter') typedStep(w, q, step, cmd);
   } else if (isTyped(step)) typedStep(w, q, step, cmd);

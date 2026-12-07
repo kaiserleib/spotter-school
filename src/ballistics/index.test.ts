@@ -326,4 +326,27 @@ describe('reference trajectories (Berger Bullets calculator)', () => {
     between(c65.at(1000).tof, 1.45, 1.75);
     between(c65.at(1000).vel, 1300, 1520);
   });
+
+  it('inside the zero range the come-up is negative: the turret comes down', () => {
+    // A tester's rifle: .223 77 gr zeroed at 200 yd "is -1.75 MOA at 100".
+    const r = load('223-77');
+    r.zero = 200;
+    const s = createSolver(r);
+    const MOA = 0.29089;
+    expect(s.at(200).elev).toBeCloseTo(0, 6);
+    expect(s.at(100).elev).toBeLessThan(-0.45);
+    expect(s.at(100).elev).toBeGreaterThan(-0.55);
+    expect(Math.round(s.at(100).elev / MOA / 0.25) * 0.25).toBe(-1.75);
+    expect(s.at(300).elev).toBeGreaterThan(0);
+    // Zeroed at 300, everything nearer is down, most of all about a third of the way out.
+    r.zero = 300;
+    const far = createSolver(r);
+    expect(far.at(100).elev).toBeLessThan(far.at(200).elev);
+    expect(far.at(200).elev).toBeLessThan(0);
+    expect(far.at(100).elev).toBeGreaterThan(-1.5);
+    // A 100 yd zero has nothing below it on the card.
+    for (let x = 100; x <= 1000; x += 100) {
+      expect(createSolver(load('223-77')).at(x).elev).toBeGreaterThanOrEqual(-1e-9);
+    }
+  });
 });

@@ -98,6 +98,8 @@ export interface SimOptions {
   rifle?: Rifle;
   /** Angle steps are dialed on the turrets (the INPUT setting); default the pad. */
   turrets?: boolean;
+  /** Angle steps have a turret and the number keys together (INPUT set to BOTH). */
+  both?: boolean;
   /** The TARGET SIZE setting, mils; default the standard gauge bar. */
   targetSize?: number;
   /** Called after every tick (for test probes). */
@@ -125,6 +127,7 @@ function worldOptions(seed: string, o: SimOptions): WorldOptions {
     today: o.today,
     rifle: o.rifle,
     turrets: o.turrets,
+    both: o.both,
     targetSize: o.targetSize,
   };
 }

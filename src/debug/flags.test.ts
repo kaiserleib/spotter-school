@@ -4,7 +4,7 @@ import { parseFlags } from './flags';
 describe('parseFlags', () => {
   it('reads every flag in a dev build', () => {
     const f = parseFlags(
-      '?debug&god&sandbox&seed=abc&t=90&h=480&save=all&mute&lesson=u3-test&day=2&turrets',
+      '?debug&god&sandbox&seed=abc&t=90&h=480&save=all&mute&lesson=u3-test&day=2&turrets&both',
       true,
     );
     expect(f).toEqual({
@@ -20,12 +20,13 @@ describe('parseFlags', () => {
       save: 'all',
       mute: true,
       turrets: true,
+      both: true,
     });
   });
 
   it('defaults to everything off', () => {
     const f = parseFlags('', true);
-    expect(f.debug || f.perf || f.god || f.sandbox || f.mute || f.turrets).toBe(false);
+    expect(f.debug || f.perf || f.god || f.sandbox || f.mute || f.turrets || f.both).toBe(false);
     expect([f.seed, f.t, f.h, f.save]).toEqual([null, null, null, null]);
   });
 
@@ -37,7 +38,7 @@ describe('parseFlags', () => {
 
   it('ignores cheats in production but keeps the seed', () => {
     const f = parseFlags(
-      '?debug&god&sandbox&seed=abc&t=90&save=all&mute&perf&lesson=floor&day=3&turrets',
+      '?debug&god&sandbox&seed=abc&t=90&save=all&mute&perf&lesson=floor&day=3&turrets&both',
       false,
     );
     expect(f).toEqual({
@@ -53,6 +54,7 @@ describe('parseFlags', () => {
       save: null,
       mute: false,
       turrets: false,
+      both: false,
     });
   });
 

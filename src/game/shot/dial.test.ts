@@ -78,8 +78,11 @@ describe('click math', () => {
     }
   });
 
-  it('travel: elevation from zero up, windage the same to each side', () => {
-    expect(dialMin('elev', 'mil')).toBe(0);
+  it('travel: elevation a little below zero and far above, windage the same to each side', () => {
+    expect(dialMin('elev', 'mil')).toBe(-TURRET.elevDown.mil * 10);
+    expect(dialMin('elev', 'moa')).toBe(-TURRET.elevDown.moa * 4);
+    expect(dialMin('elev', 'mil')).toBe(-100);
+    expect(dialMin('elev', 'moa')).toBe(-140);
     expect(dialMax('elev', 'mil')).toBe(TURRET.elevMax.mil * 10);
     expect(dialMax('elev', 'moa')).toBe(TURRET.elevMax.moa * 4);
     expect(dialMax('windTyped', 'mil')).toBe(TURRET.windMax.mil * 10);
@@ -195,18 +198,22 @@ describe('the elevation turret', () => {
     ]);
   });
 
-  it('never goes below zero, or past its travel', () => {
+  it('dials down through zero to its stop, and up to its travel', () => {
     const game = dialed((g) => dopeQ(g.world, 500));
     const w = game.world;
-    const log = record(w, ['entryChanged', 'sfx']);
     turn(game, -5);
-    expect(w.shot.clicks).toBe(0);
-    expect(w.shot.entry).toBe('0.0');
+    // Below zero is down: the entry is the amount, the side its direction, the readout signed.
+    expect([w.shot.clicks, w.shot.entry, w.shot.side]).toEqual([-5, '0.5', -1]);
+    expect(w.shot.dialed).toBeCloseTo(-0.5, 12);
+    turn(game, 9);
+    expect([w.shot.clicks, w.shot.entry, w.shot.side]).toEqual([4, '0.4', 1]);
+    expect(w.shot.dialed).toBeCloseTo(0.4, 12);
+    turn(game, -100000);
+    expect([w.shot.clicks, w.shot.entry]).toEqual([dialMin('elev', 'mil'), '10.0']);
     // Against the stop nothing turns, so nothing is heard.
+    const log = record(w, ['entryChanged', 'sfx']);
+    turn(game, -3);
     expect(log).toEqual([]);
-    turn(game, 4);
-    turn(game, -9);
-    expect(w.shot.clicks).toBe(0);
     turn(game, 100000);
     expect(w.shot.clicks).toBe(dialMax('elev', 'mil'));
     expect(w.shot.entry).toBe('30.0');
@@ -238,8 +245,33 @@ describe('the elevation turret', () => {
     expect(s.clicks).toBe(0);
     expect(s.entry).toBe('0.0');
     expect(s.dialed).toBe(0);
+    // And on down past zero.
     tick(game, 'left');
-    expect(s.clicks).toBe(0);
+    expect([s.clicks, s.entry, s.side]).toEqual([-1, '0.1', -1]);
+    tick(game, 'back');
+    expect([s.clicks, s.side, Object.is(s.dialed, 0)]).toEqual([0, 1, true]);
+  });
+
+  it('in MOA the stop below zero is 35 minutes', () => {
+    const game = dialed((g) => dopeQ(g.world, 500), { rifle: moaRifle() });
+    turn(game, -7);
+    expect(game.world.shot.entry).toBe('1.75');
+    expect(game.world.shot.dialed).toBeCloseTo(-toMils(1.75, 'moa'), 12);
+    turn(game, -100000);
+    expect(game.world.shot.entry).toBe('35.00');
+  });
+
+  it('a come-up dialed down is said as a negative angle; zero is 0, not -0', () => {
+    const game = dialed((g) => dopeQ(g.world, 500));
+    turn(game, -5);
+    tick(game, 'enter');
+    expect(game.world.shot.said.elev).toBeCloseTo(-0.5, 12);
+    expect(game.world.shot.dialed).toBe(game.world.shot.said.elev);
+    const zero = dialed((g) => dopeQ(g.world, 500));
+    turn(zero, -3);
+    turn(zero, 3);
+    tick(zero, 'enter');
+    expect(Object.is(zero.world.shot.said.elev, 0)).toBe(true);
   });
 
   it('digits and the point do nothing on a turret', () => {

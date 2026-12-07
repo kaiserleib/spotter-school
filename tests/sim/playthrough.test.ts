@@ -9,11 +9,12 @@ import {
 } from '../../src/content/course';
 import { TARGET_SIZES } from '../../src/content/grading';
 import { LOADS, rifleFromLoad } from '../../src/content/loads';
+import { CLICK } from '../../src/content/reticles';
 import { FAIR_FALLBACK } from '../../src/game/drill';
 import { cashOut } from '../../src/game/lesson';
 import { coldBoreSpec } from '../../src/game/srs';
 import { convertRifle } from '../../src/meta';
-import { toMils } from '../../src/optics';
+import { roundToClick, toMils } from '../../src/optics';
 import type { AngleUnit, FocalPlane, LessonSpec, Rifle, UnitSystem } from '../../src/sim/types';
 import type { World } from '../../src/sim/world';
 import { debugSave } from '../../src/ui/debugSaves';
@@ -176,6 +177,231 @@ describe('the same strings, dialed on the turrets', () => {
     const learner = play('dial-learn', 'u1-peek', { turrets: true }, learnerBot(SKILLS.expert));
     expect(learner.result.outcome).toBe('victory');
     expect(learner.stats.hits).toBeGreaterThan(6);
+  });
+});
+
+describe('the same strings, with a turret and the number keys together', () => {
+  // INPUT set to BOTH. The bots take turns: even questions typed, odd ones dialed.
+  const STRINGS = ['u1-test', 'u2-open', 'u7-peek', 'u8-test', 'u9-open'];
+
+  for (const unit of UNITS) {
+    it(`${unit}: typed and dialed by turns, cleared with no misses`, () => {
+      const rifle = rifleOf(
+        unit === 'mil' ? 0 : 1,
+        unit,
+        'ffp',
+        unit === 'mil' ? 'imperial' : 'metric',
+      );
+      for (const id of STRINGS) {
+        // How each question's angle got in: by key, by click, or both.
+        const keyed = new Set<number>();
+        const clicked = new Set<number>();
+        const run = play(`both:${id}`, id, {
+          rifle,
+          both: true,
+          onTick: (w) => {
+            const s = w.shot;
+            if (!s.both || s.phase !== 'ask') return;
+            if (s.typed) keyed.add(s.count);
+            else if (s.entry !== '') clicked.add(s.count);
+          },
+        });
+        expectClean(run, LESSONS[id] as LessonSpec, `${unit} ${id}`);
+        if (id === 'u9-open') {
+          // A whole shot has no angle step: nothing is on a turret.
+          expect(keyed.size + clicked.size).toBe(0);
+        } else {
+          expect(keyed.size, `${id} typed`).toBeGreaterThan(0);
+          expect(clicked.size, `${id} dialed`).toBeGreaterThan(0);
+          for (const n of keyed) expect(n % 2, `${id} question ${n} typed`).toBe(0);
+          for (const n of clicked) expect(n % 2, `${id} question ${n} dialed`).toBe(1);
+        }
+        // The same string on the pad asks the same questions and ends with the same score.
+        const typed = play(`both:${id}`, id, { rifle });
+        const asks = (r: SimRun): string[] =>
+          r.events.filter((e) => e.type === 'questionAsked').map((e) => e.data);
+        expect(asks(run), id).toEqual(asks(typed));
+        expect(run.stats, id).toEqual(typed.stats);
+        expect(run.memory, id).toEqual(typed.memory);
+      }
+    });
+  }
+
+  it('is as repeatable as typing', () => {
+    const a = play('both-det', 'u8-test', { both: true });
+    expect(play('both-det', 'u8-test', { both: true }).hash).toBe(a.hash);
+    expect(play('both-det', 'u8-test').hash).not.toBe(a.hash);
+    expect(play('both-det', 'u8-test', { turrets: true }).hash).not.toBe(a.hash);
+  });
+
+  it('a learner and a player who is always wrong can work it too', () => {
+    const wrong = play('both-wrong', 'u7-test', { both: true }, wrongBot());
+    expect(wrong.result.outcome).toBe('death');
+    expect(wrong.stats.hits).toBe(0);
+    const learner = play('both-learn', 'u1-peek', { both: true }, learnerBot(SKILLS.expert));
+    expect(learner.result.outcome).toBe('victory');
+    expect(learner.stats.hits).toBeGreaterThan(6);
+  });
+});
+
+describe('a zero that is not 100: ranges inside it are dialed down', () => {
+  // A tester's report: .223 77 gr zeroed at 200 "is -1.75 MOA at 100", and there was no way
+  // to enter it. Every way of entering an angle has to take it.
+  const MODES: readonly [string, SimOptions][] = [
+    ['pad', {}],
+    ['turrets', { turrets: true }],
+    ['both', { both: true }],
+  ];
+  const zeroed = (unit: AngleUnit, zero: number, system: UnitSystem = 'imperial'): Rifle => {
+    const r = rifleOf(3, unit, 'ffp', system);
+    r.zero = zero;
+    return r;
+  };
+  /** The elevations a run was asked for (mils, signed) and what was said for each. */
+  function elevations(seed: string, id: string, opts: SimOptions, bot?: Bot) {
+    const truths: number[] = [];
+    const saids: number[] = [];
+    const rights: boolean[] = [];
+    let last: unknown = null;
+    const run = play(
+      seed,
+      id,
+      {
+        ...opts,
+        onTick: (w) => {
+          const g = w.shot.grade;
+          if (g && g !== last && w.shot.phase === 'feedback' && w.shot.q?.kind === 'dope') {
+            last = g;
+            truths.push(g.truth.elev);
+            saids.push(g.said.elev);
+            rights.push(g.right);
+          }
+        },
+      },
+      bot,
+    );
+    return { run, truths, saids, rights };
+  }
+
+  for (const zero of [200, 300]) {
+    for (const unit of UNITS) {
+      for (const [mode, opts] of MODES) {
+        it(`zero ${zero}, ${unit}, ${mode}: the dope strings are cleared with no misses`, () => {
+          const rifle = zeroed(unit, zero);
+          for (const id of ['u1-open', 'u1-peek', 'u1-test', 'u2-open']) {
+            const { run, truths, saids } = elevations(`zero:${id}`, id, { rifle, ...opts });
+            expectClean(run, LESSONS[id] as LessonSpec, `${zero} ${unit} ${mode} ${id}`);
+            expect(saids).toHaveLength(truths.length);
+            saids.forEach((v, i) =>
+              expect(v, `${id} answer ${i}`).toBeCloseTo(truths[i] as number, 9),
+            );
+            if (id === 'u1-open') {
+              // The near ranges were asked, and their answers were below zero.
+              const below = truths.filter((t) => t < 0);
+              expect(below.length, 'questions inside the zero').toBeGreaterThan(0);
+              const want = roundToClick(run.world.solver.at(100).elev, unit);
+              expect(want).toBeLessThan(0);
+              expect(truths).toContain(want);
+            }
+            // The same string on the pad asks the same and scores the same.
+            if (mode !== 'pad') {
+              const typed = play(`zero:${id}`, id, { rifle });
+              expect(run.stats, id).toEqual(typed.stats);
+              expect(run.memory, id).toEqual(typed.memory);
+            }
+          }
+        });
+      }
+    }
+  }
+
+  it('the whole course, every string, for a 200 and a 300 zero, yards and metres', () => {
+    for (const zero of [200, 300]) {
+      for (const unit of UNITS) {
+        for (const system of SYSTEMS) {
+          const rifle = zeroed(unit, zero, system);
+          for (const id of LESSON_IDS) {
+            const run = play(`zero-course:${id}`, id, { rifle });
+            expectClean(run, LESSONS[id] as LessonSpec, `${zero} ${unit} ${system} ${id}`);
+          }
+        }
+      }
+    }
+  });
+
+  it('the direction wrong is a miss, in every mode: down answered as up', () => {
+    // `dopeBot`, except that it never goes below zero: the amount right, the direction up.
+    const upOnly = (): Bot => {
+      const inner = dopeBot();
+      return {
+        ...inner,
+        name: 'up-only',
+        decide(w) {
+          inner.decide(w);
+          const s = w.shot;
+          if (s.phase !== 'ask' || s.truth.elev >= 0) return;
+          if (s.dial && !(s.both && s.count % 2 === 0)) {
+            // On a turret: turned up to the amount instead of down.
+            const to = Math.round(
+              Math.abs(s.truth.elev) / toMils(CLICK[w.rifle.scope.unit], w.rifle.scope.unit),
+            );
+            w.input.cmd = null;
+            w.input.clicks = Math.max(-3, Math.min(3, to - s.clicks));
+            if (s.clicks === to) {
+              w.input.clicks = 0;
+              w.input.cmd = 'enter';
+            }
+          } else if (w.input.cmd === 'left') {
+            // On the keys: the U/D key is left alone.
+            w.input.cmd = 'enter';
+          }
+        },
+      };
+    };
+    for (const unit of UNITS) {
+      for (const [mode, opts] of MODES) {
+        const rifle = zeroed(unit, 300);
+        const { run, truths, saids, rights } = elevations(
+          'zero-wrong',
+          'u1-open',
+          { rifle, ...opts },
+          upOnly(),
+        );
+        const label = `${unit} ${mode}`;
+        const down = truths.map((t, i) => i).filter((i) => (truths[i] as number) < 0);
+        expect(down.length, label).toBeGreaterThan(0);
+        // Every answer below zero was given as up, and was wrong; the rest were right.
+        truths.forEach((t, i) => {
+          if (t < 0) expect(saids[i], label).toBeCloseTo(-t, 9);
+          expect(rights[i], `${label} answer ${i}`).toBe(t >= 0);
+        });
+        // The miss says which way each was.
+        expect(run.world.lesson.misses.length, label).toBeGreaterThan(0);
+        for (const m of run.world.lesson.misses) {
+          expect(m.cause, label).toBe('elev');
+          expect(m.said, label).toMatch(/^U /);
+          expect(m.truth, label).toMatch(/^D /);
+        }
+      }
+    }
+  });
+
+  it('a learner and a player who is always wrong can shoot it too', () => {
+    const rifle = zeroed('moa', 300);
+    for (const [, opts] of MODES) {
+      const wrong = play('zero-bots', 'u1-test', { rifle, ...opts }, wrongBot());
+      expect(wrong.result.outcome).toBe('death');
+      expect(wrong.stats.hits).toBe(0);
+      const learner = play('zero-bots', 'u1-peek', { rifle, ...opts }, learnerBot(SKILLS.expert));
+      expect(learner.result.outcome).toBe('victory');
+      expect(learner.stats.hits).toBeGreaterThan(6);
+    }
+  });
+
+  it('a 100 zero is untouched: nothing on its card is below zero', () => {
+    const { truths } = elevations('zero:u1-open', 'u1-open', { rifle: zeroed('mil', 100) });
+    expect(truths.length).toBeGreaterThan(0);
+    for (const t of truths) expect(t).toBeGreaterThanOrEqual(0);
   });
 });
 

@@ -2,11 +2,11 @@
 // the entry line says. Pure: reads the world, never writes it.
 import { CLOCK_VALUE_NAMES } from '../../content/grading';
 import { TIMING } from '../../content/timing';
-import { formatAngle, toUnit } from '../../optics';
+import { formatAngle, formatElev, toUnit } from '../../optics';
 import type { AngleUnit, Cmd, MissCause, Said, Shot, StepKind, Truth } from '../../sim/types';
 import type { World } from '../../sim/world';
 import { PAD_SIDE_CMD, padLayout, type PadKey, type PadState } from '../../ui/pad';
-import { turretLayout, type TurretKind, type TurretRect } from '../../ui/turret';
+import { bothLayout, turretLayout, type TurretKind, type TurretRect } from '../../ui/turret';
 
 /** A step being asked, or one of the two waits: nothing live, or only NEXT. */
 export type PadKind = StepKind | 'wait' | 'next';
@@ -22,12 +22,17 @@ export interface PadMode {
   /** Keys in the layout that are not disabled. */
   live: Set<Cmd>;
   enterLabel: PadState['enterLabel'];
-  /** The L/R key shows the side picked (a `windTyped` step). */
+  /** The L/R key shows the side picked (a `windTyped` step), or an elevation's direction. */
   sideLive: boolean;
+  /** The side key is U / D: an `elev` step. */
+  vertical: boolean;
   /** How many option keys there are; 0 on the number layout. */
   options: number;
-  /** A turret stands in the pad's place: which one, and where its drum is. null on the pad. */
-  turret: { kind: TurretKind; drum: TurretRect } | null;
+  /**
+   * A turret stands in the pad's place: which one, and where its drum is. null on the pad.
+   * `strip`: the drum is the strip over the number keys (INPUT set to BOTH).
+   */
+  turret: { kind: TurretKind; drum: TurretRect; strip: boolean } | null;
 }
 
 const DIGITS: readonly Cmd[] = ['d0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9'];
@@ -63,9 +68,14 @@ export function turretKindOf(shot: Shot): TurretKind | null {
   return step === 'elev' ? 'elev' : step === 'windTyped' ? 'wind' : null;
 }
 
-export function buildMode(kind: PadKind, card: boolean, dial: TurretKind | null = null): PadMode {
+export function buildMode(
+  kind: PadKind,
+  card: boolean,
+  dial: TurretKind | null = null,
+  both = false,
+): PadMode {
   const choice = kind === 'clockValue' || kind === 'clockHold';
-  const turret = dial ? turretLayout() : null;
+  const turret = dial ? (both ? bothLayout() : turretLayout()) : null;
   const keys = turret
     ? turret.keys
     : padLayout(
@@ -82,6 +92,8 @@ export function buildMode(kind: PadKind, card: boolean, dial: TurretKind | null 
   } else if (turret) {
     // Every key of a turret does something; CARD as on the pad.
     if (!card) disabled.add('card');
+    // Beside the number keys, L/R is the side key: a hold's side, an elevation's direction.
+    if (both && kind !== 'windTyped' && kind !== 'elev') disabled.add(PAD_SIDE_CMD);
   } else {
     if (!card) disabled.add('card');
     if (kind === 'windHold') {
@@ -90,7 +102,7 @@ export function buildMode(kind: PadKind, card: boolean, dial: TurretKind | null 
       disabled.add('back');
     }
     if (kind === 'range') disabled.add('dot');
-    if (!choice && kind !== 'windTyped') disabled.add(PAD_SIDE_CMD);
+    if (!choice && kind !== 'windTyped' && kind !== 'elev') disabled.add(PAD_SIDE_CMD);
   }
   const live = new Set<Cmd>();
   let options = 0;
@@ -104,9 +116,10 @@ export function buildMode(kind: PadKind, card: boolean, dial: TurretKind | null 
     disabled,
     live,
     enterLabel: kind === 'next' ? 'NEXT' : kind === 'windHold' ? 'SEND' : 'ENTER',
-    sideLive: kind === 'windTyped' && !turret,
+    sideLive: (kind === 'windTyped' || kind === 'elev') && (!turret || both),
+    vertical: kind === 'elev',
     options,
-    turret: turret && dial ? { kind: dial, drum: turret.drum } : null,
+    turret: turret && dial ? { kind: dial, drum: turret.drum, strip: both } : null,
   };
 }
 
@@ -142,9 +155,27 @@ const SIDE_NAMES = ['LEFT', 'NONE', 'RIGHT'] as const;
 
 export const sideLetter = (side: number): string => (side < 0 ? 'L' : side > 0 ? 'R' : '');
 
-/** The side before a hold being entered. A windage turret standing at zero has none. */
+/**
+ * The side before a hold being entered. A windage turret standing at zero has none, unless
+ * the L/R key is beside it, which always shows one.
+ */
 export const entrySide = (shot: Shot): string =>
-  shot.dial && shot.clicks === 0 ? '' : sideLetter(shot.side);
+  shot.dial && !shot.both && shot.clicks === 0 ? '' : sideLetter(shot.side);
+
+/**
+ * The direction before an elevation being entered: `D` when it is down. A come-up is
+ * written bare, as it always was; the key beside it says `U`.
+ */
+export const entryDir = (shot: Shot): string => (shot.side < 0 ? 'D' : '');
+
+/** `entrySide` or `entryDir`, by the step; '' for a step with neither. */
+export function entryPrefix(shot: Shot, step: StepKind): string {
+  return step === 'windTyped' ? entrySide(shot) : step === 'elev' ? entryDir(shot) : '';
+}
+
+/** The caret: where typing would go on. A number that was dialed has none (a key replaces it). */
+export const entryCaret = (shot: Shot): boolean =>
+  !shot.dial || (shot.both && (shot.typed || shot.entry === ''));
 
 function suffixFor(w: World, step: StepKind): string {
   if (step === 'range') return w.rifle.system === 'imperial' ? 'YD' : 'M';
@@ -159,7 +190,7 @@ const formatReading = (mils: number, unit: AngleUnit): string => toUnit(mils, un
 function valueText(step: StepKind, a: Said | Truth, unit: AngleUnit): string {
   switch (step) {
     case 'elev':
-      return Number.isFinite(a.elev) ? formatAngle(a.elev, unit) : '';
+      return Number.isFinite(a.elev) ? formatAngle(Math.abs(a.elev), unit) : '';
     case 'windTyped':
     case 'windHold':
       return Number.isFinite(a.wind) ? formatAngle(Math.abs(a.wind), unit) : '';
@@ -225,11 +256,10 @@ export function entryText(w: World, out: EntryText): EntryText {
   out.suffix = suffixFor(w, step);
   if (shot.phase === 'ask') {
     out.typing = step === 'elev' || step === 'windTyped' || step === 'reading' || step === 'range';
-    // A dial has no caret: there is nothing to type.
-    out.caret = out.typing && !shot.dial;
+    out.caret = out.typing && entryCaret(shot);
     if (out.typing) {
       out.value = shot.entry;
-      if (step === 'windTyped') out.prefix = entrySide(shot);
+      out.prefix = entryPrefix(shot, step);
     }
     return out;
   }
@@ -240,10 +270,18 @@ export function entryText(w: World, out: EntryText): EntryText {
     // A typed zero still has the side that was picked; a turret sent at zero has none.
     out.prefix = sideLetter(said.wind) || (step === 'windTyped' ? entrySide(shot) : '');
   }
+  // An elevation the wrong way up: both say which way, so the difference is seen.
+  const crossed = step === 'elev' && g !== null && said.elev * g.truth.elev < 0;
+  if (step === 'elev' && out.value !== '') {
+    out.prefix = said.elev < 0 ? 'D' : crossed ? 'U' : '';
+  }
   if (g && !g.right) {
-    const t = valueText(step, g.truth, unit);
-    const side = isWind(step) ? sideLetter(g.truth.wind) : '';
-    out.truth = side ? `${side} ${t}` : t;
+    if (step === 'elev') out.truth = formatElev(g.truth.elev, unit, crossed);
+    else {
+      const t = valueText(step, g.truth, unit);
+      const side = isWind(step) ? sideLetter(g.truth.wind) : '';
+      out.truth = side ? `${side} ${t}` : t;
+    }
   }
   return out;
 }

@@ -142,6 +142,8 @@ export interface PadState {
   disabled: ReadonlySet<Cmd>;
   /** What the L/R key shows: `L` (-1), `R` (1), or a dimmed `L/R` (0). */
   side: -1 | 0 | 1;
+  /** The side key is an elevation's direction: it shows `D` (-1) or `U` (1). */
+  vertical?: boolean;
   /** `NEXT` has no glyph: it is drawn as the word. */
   enterLabel: 'ENTER' | 'SEND' | 'NEXT';
 }
@@ -161,7 +163,10 @@ const isSideKey = (k: PadKey): boolean => k.cmd === PAD_SIDE_CMD && k.kind !== '
 
 function keyLabel(k: PadKey, s: PadState): string {
   if (k.kind === 'enter') return s.enterLabel;
-  if (isSideKey(k)) return s.side < 0 ? 'L' : s.side > 0 ? 'R' : 'L/R';
+  if (isSideKey(k)) {
+    if (s.vertical && s.side !== 0) return s.side < 0 ? 'D' : 'U';
+    return s.side < 0 ? 'L' : s.side > 0 ? 'R' : 'L/R';
+  }
   return k.label;
 }
 

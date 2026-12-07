@@ -26,8 +26,15 @@ export interface Settings {
   targetSize: number;
 }
 
-export type InputStyle = 'pad' | 'turrets';
-export const INPUT_STYLES: readonly InputStyle[] = ['pad', 'turrets'];
+export type InputStyle = 'pad' | 'turrets' | 'both';
+export const INPUT_STYLES: readonly InputStyle[] = ['pad', 'turrets', 'both'];
+
+/** The style after `style` in the INPUT row (`dir` −1: before it), coming round at the ends. */
+export function nextInputStyle(style: InputStyle, dir = 1): InputStyle {
+  const n = INPUT_STYLES.length;
+  const i = Math.max(0, INPUT_STYLES.indexOf(style));
+  return INPUT_STYLES[(i + (dir < 0 ? n - 1 : 1)) % n] as InputStyle;
+}
 
 export interface Progress {
   /** Ids of finished strings, in course order (Cold Bore is never listed). */

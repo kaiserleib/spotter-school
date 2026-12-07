@@ -39,11 +39,14 @@ export interface ShotProbe {
   steps: string[];
   kind: string;
   entry: string;
-  /** The wind side picked or dialed: -1 left, 1 right. */
+  /** The wind side picked or dialed: -1 left, 1 right; on an elevation -1 down, 1 up. */
   side: number;
   /** The step is answered on a turret, standing `clicks` from zero (signed). */
   dial: boolean;
   clicks: number;
+  /** The number keys are beside the turret (INPUT set to BOTH), and the entry on show was typed. */
+  both: boolean;
+  typed: boolean;
   zoom: number;
   aimX: number;
   aimY: number;
@@ -235,6 +238,8 @@ export function shot(page: Page): Promise<ShotProbe> {
       side: number;
       dial: boolean;
       clicks: number;
+      both: boolean;
+      typed: boolean;
       zoom: number;
       aimX: number;
       aimY: number;
@@ -260,6 +265,8 @@ export function shot(page: Page): Promise<ShotProbe> {
       side: s.side,
       dial: s.dial,
       clicks: s.clicks,
+      both: s.both,
+      typed: s.typed,
       zoom: s.zoom,
       aimX: s.aimX,
       aimY: s.aimY,
@@ -447,15 +454,17 @@ export async function swipeTurret(page: Page, clicks: number, flick = false): Pr
 
 /**
  * Turns the turret on show to `clicks` by touch: swipes across the drum for the distance,
- * then the nudge keys for the last click or two.
+ * then the nudge keys for the last click or two. Beside the number keys there are no
+ * nudges (`right` is not a key there): the last clicks are short swipes.
  */
 export async function dialTo(page: Page, clicks: number): Promise<void> {
+  const nudges = (await padKeys(page)).some((k) => k.cmd === 'right');
   for (let i = 0; i < 40; i++) {
     const t = await turretProbe(page);
     if (!t?.live) throw new Error('no turret to dial');
     const left = clicks - t.clicks;
     if (left === 0) return;
-    if (Math.abs(left) <= 2) {
+    if (nudges && Math.abs(left) <= 2) {
       await tapKey(page, left > 0 ? 'right' : 'left');
       await expect
         .poll(async () => (await turretProbe(page))?.clicks, { message: 'a nudge' })
@@ -508,13 +517,18 @@ export async function answerStep(page: Page, s: ShotProbe): Promise<void> {
   const t = s.truth;
   switch (step) {
     case 'elev':
-      if (s.dial) {
-        await dialTo(page, clicksFor(t.elev, s.unit));
-        await tapKey(page, 'enter');
-      } else await tapEntry(page, angleText(t.elev, s.unit));
+      // With the keys beside the turret (`both`) this types, as on the pad. An elevation
+      // inside the zero range is down: below zero on the turret, the U/D key on the pad.
+      if (s.dial && !s.both) {
+        await dialTo(page, Math.sign(t.elev) * clicksFor(t.elev, s.unit));
+      } else {
+        await typeEntry(page, angleText(Math.abs(t.elev), s.unit));
+        if (t.elev < 0 && clicksFor(t.elev, s.unit) > 0) await tapKey(page, 'left');
+      }
+      await tapKey(page, 'enter');
       break;
     case 'windTyped':
-      if (s.dial) {
+      if (s.dial && !s.both) {
         await dialTo(page, Math.sign(t.wind) * clicksFor(t.wind, s.unit));
       } else {
         await typeEntry(page, angleText(Math.abs(t.wind), s.unit));

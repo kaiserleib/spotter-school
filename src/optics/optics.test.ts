@@ -5,11 +5,13 @@ import type { PatternId, PlateShape, Scope } from '../sim/types';
 import {
   buildReticle,
   drawReticle,
+  formatElev,
   MIL_PER_MOA,
   plateContains,
   platePath,
   reticleLabelHeight,
   reticleUnitScale,
+  toMils,
   type Mark,
   type ReticleView,
 } from './index';
@@ -414,5 +416,27 @@ describe('drawReticle', () => {
     expect(arcs(0.75)).toEqual(all);
     expect(arcs(0.9)).toEqual({ ...all, arcs: 1 });
     expect(arcs(1)).toEqual({ arcs: 1, texts: 0, lines: all.lines });
+  });
+});
+
+describe('formatElev', () => {
+  it('a come-up is bare, one below the zero says D, and there is never a minus', () => {
+    expect(formatElev(8.4, 'mil')).toBe('8.4');
+    expect(formatElev(-0.5, 'mil')).toBe('D 0.5');
+    expect(formatElev(toMils(-1.75, 'moa'), 'moa')).toBe('D 1.75');
+    expect(formatElev(toMils(28.75, 'moa'), 'moa')).toBe('28.75');
+  });
+
+  it('what rounds to zero has no direction', () => {
+    for (const v of [0, -0, -0.04, 0.04]) {
+      expect(formatElev(v, 'mil'), String(v)).toBe('0.0');
+      expect(formatElev(v, 'mil', true), String(v)).toBe('0.0');
+    }
+    expect(formatElev(toMils(-0.1, 'moa'), 'moa')).toBe('0.00');
+  });
+
+  it('`up` marks a come-up too, for telling the two apart', () => {
+    expect(formatElev(0.5, 'mil', true)).toBe('U 0.5');
+    expect(formatElev(-0.5, 'mil', true)).toBe('D 0.5');
   });
 });
