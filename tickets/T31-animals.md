@@ -1,5 +1,5 @@
 # T31 — The animals: four broadside outlines, drawn at full resolution
-Status: todo
+Status: done
 Wave: after 5 · Depends on: T29 · Blocks: —  · Runs beside T30 (the Hunt's sim, screen and menus)
 
 ## Goal
@@ -31,11 +31,11 @@ The Hunt (see `tickets/T30-hunt.md`) puts a bull elk, a mule deer buck, a whitet
 - Gallery `animals`: each animal, both facings, at the pixel sizes it has at 100, 200, 300, 450 and 600 yards on a 390×844 @3 phone at low and high power (take `px` per mil from `src/game/scopeview/geometry.ts`), on the range's sand and sky colours, with the vitals `none`, `faint` and `shown`; plus one large (chest 220 px) with the hit-test polygon and the chest line overlaid, so a reader can check the contract by eye.
 
 ## Acceptance criteria
-- [ ] Four animals, recognisable at 12 px of chest and clean at 220 px
-- [ ] Every outline crosses the chest line at ±0.5 exactly; the vital circle is inside the body
-- [ ] `drawAnimal` allocates nothing per call and mirrors correctly
-- [ ] Looked at in headless Chromium (the gallery section, screenshots at @2 and @3), and what was seen is described in Notes; say plainly what was not verified
-- [ ] format, build, test, lint pass; committed on branch `T31`
+- [x] Four animals, recognisable at 12 px of chest and clean at 220 px
+- [x] Every outline crosses the chest line at ±0.5 exactly; the vital circle is inside the body
+- [x] `drawAnimal` allocates nothing per call and mirrors correctly
+- [x] Looked at in headless Chromium (the gallery section, screenshots at @2 and @3), and what was seen is described in Notes; say plainly what was not verified
+- [x] format, build, test, lint pass; committed on branch `T31`
 
 ## Out of scope
 Putting the animal in the scope scene, the Hunt's rules, menus, Mirage's words, sounds (all T30). Other species, females and young, quartering poses, animation.
@@ -44,7 +44,30 @@ Putting the animal in the scope scene, the Hunt's rules, menus, Mirage's words, 
 `src/content/animalShapes.ts` and `src/gfx/animals.ts` (signatures fixed above).
 
 ## Contract changes
-*(Filled in by the implementer.)*
+All additive; no signature, field or size was changed.
+- `AnimalShape` gains `behind` (the far legs and far ear, closed polygons drawn behind the body, not hit-tested), `marks` (`AnimalMark`: a `dark` / `pale` / `line` patch, a polygon clipped to the body, and the chest size in device px below which it is dropped) and `rack` (`AnimalRack`: antlers or horns as centre lines for small sizes and tapered polygons for large, and the far side's offset). New exported types `AnimalMark`, `AnimalRack`.
+- `src/gfx/animals.ts` also exports `SIZES`, the chest sizes (device px) at which the far legs, the tines, solid antlers and the shade strip come in.
+- `src/gfx/palette.ts`: two ramps, `HIDE` (warm hide) and `BUFF` (pale buff), appended to `RAMPS`.
+- The gallery needed no registration line: `tools/gallery.ts` globs `tools/sections/*.ts`.
 
 ## Notes
-*(Filled in by the implementer.)*
+**How it is built.** Each animal is authored in `animalShapes.ts` as a ring of control points (corners flagged) in runs: neck and head, the near front leg, belly, the near hind leg, rump and back. The legs come from two shared generators (`foreLeg`, `hindLeg`) so all four animals stand on the same anatomy at their own lengths and thicknesses. The ring is smoothed once at module load (cubic Hermite, steps of at most 0.018 chest units) into `body`: 500 to 600 points. **The polygon that is hit-tested is the polygon that is drawn**, so they agree exactly, not to 0.02. `(0, +0.5)` and `(0, -0.5)` are control points, emitted as written, and the test checks they are the only crossings of x = 0.
+
+**What is in `body`.** Body, neck, head, the near ear, the tail and the two near legs. The far legs, the far ear and the antlers or horns are not: a shot through the gap between the near legs that would strike a far leg is a miss off the animal.
+
+**The vital zone.** Centre at x = -0.03 (just behind the chest line, which is itself just behind the front leg), y = -0.19 on the elk and -0.17 on the others: the heart low between the elbows with the lungs behind and above it, the "behind the shoulder, a third of the way up" hold of hunter-education broadside diagrams, from memory of the anatomy and not from any one chart. **The ticket asks for the elk's circle to have its top below mid-chest; that cannot be done with these sizes**: the radius is 0.28 chests and the brisket is at -0.5, so a circle wholly inside the body has its top at +0.06 or higher. Its centre is below mid-chest and its top is at +0.09 (about +0.095 on the others); the test holds it under +0.15. The coordinator may want to look at this with T30's grading.
+
+**Proportions (chest units).** Leg below the brisket: elk 1.2, mule deer 1.12, whitetail 1.15, pronghorn 1.28. Chest front to rump: about 2.5 (elk), 2.3, 2.3, 2.2. The elk's leg is at the top of the guide on purpose (a real bull is leggier still for a 25 in chest).
+
+**Drawing** (`gfx/animals.ts`). One transform into chest units, paths built once at module load (`Path2D` where the platform has it; flat arrays traced point by point where it does not, which is only under Vitest). Back to front: far antler, far legs and ear; the body in its hide tone; coat marks clipped to the body; the shade strip; the one-device-px outline; the near antlers; the vital ring. No allocation per call: no arrays, closures or objects, only context calls on prebuilt paths.
+- **The shade strip is the plate's idea done the other way round**: instead of a light tone offset up-left over a base tone, a strip 0.04 chests wide on the side away from the light (the body less the body moved up-left, filled even-odd) is darkened with the animal's outline colour at 30% alpha, so the mane, the white belly and the hide are all shaded alike. That is one flat overlay, no gradient, but it does mean the shaded tones are mixes rather than palette entries. It follows the screen, not the animal: the light stays top-left when the animal faces left.
+- **Colours**: each animal uses hide, dark, pale, an antler tone and the outline colour (five; the pronghorn four), all from `HIDE` and `BUFF`.
+- **Sizes** (chest in device px, `chestPx / u`): under 14 only the main antler beams are drawn, as hairlines; from 14 every tine; from 22 the far legs, far ear and far antler; from 30 solid tapered antlers with an outline, and the shade strip; marks come in at 0, 20 to 30 (face, throat bands, tail tip, belly) and 40 (eye, nose, inner ear). The elk's mane and rump, the deer's rump patches and the pronghorn's white side and rump are drawn at every size, because they are what tells the animals apart far off.
+- `vitals: 'faint'` is a hairline ring, pale over a wider dark one, both mostly transparent; `'shown'` is a pale ring with an ink edge and a centre cross.
+
+**Looked at** in the repo's headless Chromium, gallery section "Animals", at device pixel ratios 1, 2 and 3 (screenshots, not committed).
+- Large (chest 220 px), with the polygon overlaid: all four read at once and none looks like a polygon; the orange hit-test line sits on the drawn edge all the way round, the chest line's ends meet the withers and the brisket, the vital circle is inside. The elk has the dark mane and legs, pale rump and a tall six-point rack swept back; the mule deer the big ear, forked rack, white rump and muzzle, dark forehead; the whitetail a red-brown coat, white throat, belly and tail edge, and tines standing on a forward beam; the pronghorn the white side, rump and two throat bands, black cheek patch and pronged black horns. Weakest parts large: the far hind leg shows as a dark wedge under the flank, the fetlocks are a little wavy, and the elk's far antler is close enough to the near one to read as one heavy rack.
+- Through the phone's scope at @3 and @2 (chests from 40 to 950 device px): clean at every range; at 100 yards on high power only the chest fills the glass and its edges are still smooth curves.
+- Small (12, 16, 24, 36, 48 px at ratio 1, on sky, sage and sand): the elk and the pronghorn are plainly themselves at 12 px. **The mule deer and the whitetail at 12 px are told apart by coat colour (grey-brown against red-brown) and the mule deer's white rump more than by antlers or ears**; from 16 to 24 px the forked rack and the forward beam separate them. On sand the hides hold by their outline and their dark and white marks.
+
+**Not verified.** Not seen on a real phone, nor inside the actual scope scene (reticle over it, shimmer bands, the pixel bezel): that is T30's. Not profiled; the claim of no allocation rests on the code and on the test that the same `Path2D` objects are reused. Whether an animal's rack clears the scope's top edge at close range is for T30's layout. `npm run e2e` was not run (nothing in the app uses the drawer until T30 merges).
