@@ -1,7 +1,8 @@
 // What the view remembers between frames: the backdrop for this question and when the
 // last shot broke and landed. Presentation only: it never writes the world.
 import { hashSeed } from '../../engine/rng';
-import { formatAngle } from '../../optics';
+import { measure as textWidth } from '../../gfx/font';
+import { formatElev } from '../../optics';
 import type { World } from '../../sim/world';
 import {
   bracketDim,
@@ -36,6 +37,8 @@ export interface ViewState {
   /** The turret readout, rebuilt only when the dial moves. */
   dialed: number;
   dialedText: string;
+  /** The plaque's width for that text, px. */
+  dialedW: number;
 }
 
 const states = new WeakMap<World, ViewState>();
@@ -61,6 +64,7 @@ export function viewState(w: World): ViewState {
       bracketText: '',
       dialed: NaN,
       dialedText: '',
+      dialedW: 0,
     };
     states.set(w, s);
   }
@@ -143,7 +147,8 @@ export function syncState(w: World, s: ViewState): void {
   }
   if (sh.dialed !== s.dialed) {
     s.dialed = sh.dialed;
-    s.dialedText = formatAngle(sh.dialed, w.rifle.scope.unit);
+    s.dialedText = formatElev(sh.dialed, w.rifle.scope.unit);
+    s.dialedW = textWidth(s.dialedText, 'small') + 5;
   }
 }
 

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { clockFactor, type Solver, type TrajectoryPoint } from '../ballistics';
+import { clockFactor, createSolver, type Solver, type TrajectoryPoint } from '../ballistics';
 import { CLOCK_VALUES, REF_WIND } from '../content/grading';
 import { CARD_RANGES } from '../content/items';
 import { DEFAULT_RIFLE } from '../content/loads';
 import { PLATES } from '../content/plates';
-import { formatAngle, millConstant, roundToClick } from '../optics';
+import { formatAngle, formatElev, millConstant, roundToClick } from '../optics';
 import { CONFIRM_LINE, dopeCardHtml, escapeHtml } from '../print';
 import type { AngleUnit, Rifle, UnitSystem } from '../sim/types';
 import {
@@ -20,6 +20,7 @@ import {
   formulaText,
   type CardStripPage,
 } from './dopecard';
+import { measure } from './font';
 import { PAPER, RUST, STRENGTH_TINTS } from './palette';
 import type { Renderer } from './renderer';
 
@@ -96,6 +97,31 @@ describe('cardRows', () => {
     expect(rows.map((r) => r.range)).toEqual(CARD_RANGES);
     expect(cardRows(fakeSolver(rifle('imperial', 'mil')), 100, 1000, 25)).toHaveLength(37);
     expect(cardRows(fakeSolver(rifle('imperial', 'mil')), 100, 1000, 0)).toEqual([]);
+  });
+
+  it('a range inside the zero range reads `D`, never a minus or a zero', () => {
+    for (const unit of ['mil', 'moa'] as const) {
+      const r = rifle('imperial', unit);
+      r.zero = 300;
+      const solver = createSolver(r);
+      const rows = cardRows(solver, 100, 1000, 100);
+      for (const row of rows) {
+        expect(row.elev, `${unit} ${row.range}`).not.toContain('-');
+        const down = row.elevMils < -1e-9;
+        expect(row.elev.startsWith('D '), `${unit} ${row.range}`).toBe(down);
+        expect(row.elev).toBe(formatElev(solver.at(row.range).elev, unit));
+        expect(row.elevMils).toBeCloseTo(roundToClick(solver.at(row.range).elev, unit), 9);
+      }
+      expect(rows.filter((row) => row.elev.startsWith('D ')).map((row) => row.range)).toEqual([
+        100, 200,
+      ]);
+      expect(rows[2]!.elev).toBe(unit === 'mil' ? '0.0' : '0.00');
+      // The strip's column is 21 px with a 1 px ring round the one asked: closed up, it fits.
+      for (const row of rows) {
+        expect(row.elevStrip).toBe(row.elev.replace(' ', ''));
+        expect(measure(row.elevStrip, 'small')).toBeLessThanOrEqual(18);
+      }
+    }
   });
 
   it('formats mils to the tenth and imperial numbers to their precision', () => {

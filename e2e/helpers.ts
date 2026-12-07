@@ -39,7 +39,7 @@ export interface ShotProbe {
   steps: string[];
   kind: string;
   entry: string;
-  /** The wind side picked or dialed: -1 left, 1 right. */
+  /** The wind side picked or dialed: -1 left, 1 right; on an elevation -1 down, 1 up. */
   side: number;
   /** The step is answered on a turret, standing `clicks` from zero (signed). */
   dial: boolean;
@@ -517,11 +517,15 @@ export async function answerStep(page: Page, s: ShotProbe): Promise<void> {
   const t = s.truth;
   switch (step) {
     case 'elev':
-      // With the keys beside the turret (`both`) this types, as on the pad.
+      // With the keys beside the turret (`both`) this types, as on the pad. An elevation
+      // inside the zero range is down: below zero on the turret, the U/D key on the pad.
       if (s.dial && !s.both) {
-        await dialTo(page, clicksFor(t.elev, s.unit));
-        await tapKey(page, 'enter');
-      } else await tapEntry(page, angleText(t.elev, s.unit));
+        await dialTo(page, Math.sign(t.elev) * clicksFor(t.elev, s.unit));
+      } else {
+        await typeEntry(page, angleText(Math.abs(t.elev), s.unit));
+        if (t.elev < 0 && clicksFor(t.elev, s.unit) > 0) await tapKey(page, 'left');
+      }
+      await tapKey(page, 'enter');
       break;
     case 'windTyped':
       if (s.dial && !s.both) {

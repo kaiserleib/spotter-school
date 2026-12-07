@@ -498,6 +498,45 @@ describe('missTexts', () => {
     });
   });
 
+  it('an elevation below the zero says D; dialed the wrong way, both say which way', () => {
+    const up = elevAt(600);
+    const amount = formatAngle(up, 'mil');
+    // A come-up, as it always read.
+    const plain = grade('elev', { truth: { elev: up }, said: { elev: up + 1 } });
+    expect(missTexts(question('dope'), plain, MIL)).toEqual({
+      said: `${formatAngle(up + 1, 'mil')} MIL`,
+      truth: `${amount} MIL`,
+    });
+    // Down, answered down but off.
+    const down = grade('elev', { truth: { elev: -up }, said: { elev: -up - 1 } });
+    expect(missTexts(question('dope'), down, MIL)).toEqual({
+      said: `D ${formatAngle(up + 1, 'mil')} MIL`,
+      truth: `D ${amount} MIL`,
+    });
+    // Down, answered up.
+    const crossed = grade('elev', {
+      truth: { elev: -up },
+      said: { elev: up },
+      flown: true,
+      y: 2 * up,
+    });
+    expect(missTexts(question('dope'), crossed, MIL)).toEqual({
+      said: `U ${amount} MIL`,
+      truth: `D ${amount} MIL`,
+    });
+    const vars = correctionVars(question('dope'), crossed, MIL);
+    expect(vars).toMatchObject({ said: `U ${amount} MIL`, was: `D ${amount} MIL`, dir: 'HIGH' });
+    // Every template for it names the direction, and fits the bubble.
+    const rng = createRng('down');
+    const used: string[] = [];
+    for (let i = 0; i < CORRECTIONS.elev.length; i++) {
+      const rows = correctionRows(question('dope'), crossed, MIL, rng, used);
+      expect(rows.length).toBeLessThanOrEqual(2);
+      expect(rows.join(' ')).toMatch(/D \d|HIGH/);
+      expect(rows.join(' ')).not.toContain('-');
+    }
+  });
+
   it('marks a step that was never answered, and has nothing for a timeout', () => {
     const g = grade('range', { truth: { range: 585 } });
     expect(missTexts(question('mill'), g, MIL)).toEqual({ said: '--', truth: '585 YD' });

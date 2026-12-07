@@ -1,8 +1,13 @@
 // The turrets (docs/design.md → "Controls"): how far they travel, how a swipe turns them
 // and how their clicks sound. One click is `CLICK` in `reticles.ts`.
 export const TURRET = {
-  /** Elevation travel from zero, in the scope's unit. It never goes below zero. */
+  /** Elevation travel up from zero, in the scope's unit. */
   elevMax: { mil: 30, moa: 100 },
+  /**
+   * Elevation travel down from zero: a range inside the zero range is dialed down. The
+   * example loads zeroed at 300 want 1.3 mil at 100; a subsonic load wants several.
+   */
+  elevDown: { mil: 10, moa: 35 },
   /** Windage travel to each side of zero, in the scope's unit. */
   windMax: { mil: 15, moa: 50 },
   /** Logical px of swipe across the drum per click. */

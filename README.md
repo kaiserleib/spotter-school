@@ -16,7 +16,8 @@ It is a web app first (it installs as a PWA and works offline) and is wrapped fo
 - **The dope card.** The same table, compact, on screen and printed through the browser on one sheet sized to cut out for an arm board.
 - **Your scope.** Mil or MOA, first or second focal plane, and five generic reticle patterns: mil-dot, mil hash, mil tree, MOA hash and MOA tree. The view through it is drawn at the screen's full resolution, because you measure with it.
 - **Your target size.** TARGET SIZE in Settings sets how big the bars you shoot at in the dope and wind drills are, from the standard one-click bar (0.2 mil, 0.5 MOA) up to 1.0 mil or 3 MOA, so you decide how forgiving they are. Qualifications are always shot at the standard size.
-- **Pad or turrets.** Type an elevation or a wind hold on the number pad, or turn on TURRETS in Settings and dial it: a drum in the pad's place that you swipe, a click at a time (0.1 mil or 0.25 MOA), with a click you can hear and feel.
+- **Pad, turrets or both.** Type an elevation or a wind hold on the number pad, or set INPUT to TURRETS in Settings and dial it: a drum in the pad's place that you swipe, a click at a time (0.1 mil or 0.25 MOA), with a click you can hear and feel. Or set it to BOTH and have a turret and the number keys on screen together: type it, dial it, or type the whole number and dial the rest.
+- **Any zero.** Zero at 200 or 300 and the ranges inside your zero are dialed down: the card reads `D 0.5`, the pad's L/R key becomes U/D for an elevation, and the elevation turret turns through zero.
 - **Up to three rifle profiles**, started from one of four example loads or typed from scratch.
 - **Ten units**, three strings each: your dope near and far, reading the reticle, milling the range to a plate, the wind clock, your own wind, wind calls, the whole shot, and the Match, an endless course of fire against a par time.
 - **Three kinds of string**: card open, card shut but peekable, and a Qualification with the card locked, where three misses end it.
@@ -50,12 +51,14 @@ Dev pages: `/tools/gallery.html` (palettes, fonts, sprites, reticles, the scope 
 
 | | Aim | Answer | Wind side | Card | Zoom | Pause |
 |---|---|---|---|---|---|---|
-| Touch / mouse | Drag the scope | The number pad, then ENTER or SEND | The L/R key | CARD | ZOOM | Pause button |
-| Keys | Arrows | `0` to `9`, `.`, `Backspace`, then `Enter` | `L` / `R` | `B` | `Z` | `Esc` / `P` |
+| Touch / mouse | Drag the scope | The number pad, then ENTER or SEND | The L/R key (U/D on an elevation) | CARD | ZOOM | Pause button |
+| Keys | Arrows | `0` to `9`, `.`, `Backspace`, then `Enter` | `L` / `R` (`U` / `D` on an elevation) | `B` | `Z` | `Esc` / `P` |
 
 On a choice step, `1` to `4` pick an option. `Space` skips a wait.
 
-With INPUT set to TURRETS, elevations and typed wind holds are dialed instead: swipe the drum (to the left turns it up, or to the right on the windage turret), tap `-1 CLICK` / `+1 CLICK` for the last click, ZERO to come back to zero, ENTER to send. On the keys the arrows turn it one click (`Shift` for ten), `L` / `R` are the nudges, and `Backspace` is ZERO. Ranges and reticle readings are still typed.
+With INPUT set to TURRETS, elevations and typed wind holds are dialed instead: swipe the drum (to the left turns it up, or to the right on the windage turret), tap `-1 CLICK` / `+1 CLICK` for the last click, ZERO to come back to zero, ENTER to send. On the keys the arrows turn it one click (`Shift` for ten), `L` / `R` are the nudges, and `Backspace` is ZERO. Ranges and reticle readings are still typed. The elevation turret turns down through zero for a range inside your zero.
+
+With INPUT set to BOTH, the drum is a strip above a compact number pad and either works: what you type turns the drum, what you dial shows on the entry line, and a digit after dialing starts a new number. The arrows turn the drum (`Shift` for ten); `L` / `R` and `U` / `D` set the side and never nudge.
 
 ## URL flags
 

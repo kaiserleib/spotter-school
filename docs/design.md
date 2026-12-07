@@ -26,16 +26,21 @@ A ballistic calculator with a trainer built on top of it, for precision rifle co
 | Input | Behavior |
 |---|---|
 | Drag on the scope | Moves the view with the finger (the scene follows the finger, so the reticle's aim moves the other way). |
-| Pad keys | Digits, `.`, backspace, L / R (wind side), CARD, ZOOM, ENTER (SEND on a hold step). Choice steps replace the digits with up to four options. |
+| Pad keys | Digits, `.`, backspace, L / R (the wind side; on an elevation step the same key is U / D, the elevation's direction), CARD, ZOOM, ENTER (SEND on a hold step). Choice steps replace the digits with up to four options. |
 | Turret (INPUT set to TURRETS) | On an `elev` or `windTyped` step a turret stands in the pad's place. A swipe across its drum turns it, 4 logical px to the click; the scale follows the finger, so a swipe to the **left** turns it up (windage: to the right). A finger lifted in mid-swipe leaves it spinning; it slows and stops on a click. `-1 CLICK` and `+1 CLICK` nudge it, ZERO returns it to zero, CARD and ZOOM are where the pad has them, ENTER sends what is dialed. |
-| Keyboard | `0`–`9`, `.`, Backspace, `L` / `R`, Enter (submit / send), Space (skip a wait), `B` (card), `Z` (zoom), arrows (nudge the view 2 px, repeats while held), Esc / `P` (pause). Space, Enter or a tap below the scope also skips Mirage's line between shots. On a choice step `1`–`4` pick an option. On a turret step the arrows are the turret's: Right or Up one click up, Left or Down one click down, with Shift ten; `L` / `R` are the nudge keys and Backspace is ZERO. |
+| Turret and keys (INPUT set to BOTH) | On an `elev` or `windTyped` step the drum is a strip across the top of the pad's area, swiped anywhere along it, over a compact number pad. Either enters the answer and they can be mixed: typing moves the drum to what is typed; a swipe writes what is dialed on the entry line, and the next digit starts a fresh number. No nudge keys and no ZERO: BACK clears. |
+| Keyboard | `0`–`9`, `.`, Backspace, `L` / `R`, Enter (submit / send), Space (skip a wait), `B` (card), `Z` (zoom), arrows (nudge the view 2 px, repeats while held), Esc / `P` (pause). Space, Enter or a tap below the scope also skips Mirage's line between shots. On a choice step `1`–`4` pick an option. On a turret step the arrows are the turret's: Right or Up one click up, Left or Down one click down, with Shift ten; `L` / `R` are the nudge keys and Backspace is ZERO. On an elevation step `U` / `D` pick up or down (`L` / `R` do nothing there on the pad; on the elevation turret both pairs are its nudges). With INPUT set to BOTH the digits, `.` and Backspace type, the arrows turn the drum (Shift for ten), and `L` / `R` on a hold or `U` / `D` on an elevation are the side key: they never nudge the drum. |
 | Pause | Top-right of the HUD, 44 CSS px. Auto-pause when the app is hidden. |
 
 One press reaches the sim per tick as `world.input.cmd`; presses that arrive faster wait in a queue of 16, so none is dropped; drags arrive as `world.input.dragX/Y` in logical px, and a turret's turning as `world.input.clicks`, whole clicks per tick.
 
-**Pad or turrets.** INPUT in Settings (and on onboarding's scope step) is `PAD` (the default) or `TURRETS`. It decides how the two angle steps are answered: `elev` (the `dope` question) and `windTyped` (`windDope` and `call`). Ranges, reticle readings, the clock's options and the hold in the reticle are the same either way. Changed under a pause, it takes effect with the next step asked; the question on screen keeps its keys.
+**Pad, turrets or both.** INPUT in Settings (and on onboarding's scope step) is `PAD` (the default), `TURRETS` or `BOTH`; a tap steps round the three. It decides how the two angle steps are answered: `elev` (the `dope` question) and `windTyped` (`windDope` and `call`). Ranges, reticle readings, the clock's options and the hold in the reticle are the same either way. Changed under a pause, it takes effect with the next step asked; the question on screen keeps its keys.
 
-**The turrets** (`src/content/turret.ts`). One click is the scope's: 0.1 mil or 0.25 MOA. The elevation turret dials up from zero and never below it, to 30 mil or 100 MOA. The windage turret dials through zero, 15 mil or 50 MOA to each side; its sign is the side. Whatever is dialed is kept as the same entry and side the pad would hold (`5.3`, `L 1.3`), so the entry line shows it live, the scope's readout follows the elevation turret, and ENTER grades it exactly as if it had been typed. A turret can be sent at zero. Each click is heard (`turret`) and felt (a light haptic), at most one per 25 ms however fast it spins; the click that reaches or passes a whole-number mark is the heavier `turret_mark`.
+**Both.** With INPUT set to `BOTH` an angle step shows a turret and the number keys together, for one answer. The entry starts empty with the drum at zero. A digit, the point or BACK edits the entry by the pad's rules and the drum turns to the nearest click of what is typed (to its stop, if more is typed than it travels), with the pad's key sound and no click. A swipe, a flick or an arrow key turns the drum from wherever it stands; the entry becomes what the drum reads, with the turret's clicks and haptics, and the caret goes: the next digit replaces a dialed number rather than adding to it, and BACK clears it. The side key (L / R on a hold, U / D on an elevation) and the drum's sign are one thing: the key sends the drum across zero to the same amount, and dialing through zero changes the key. A drum back at zero keeps the side the key shows. ENTER submits whatever is on the entry line through the same code as the pad, so what is said and how it is graded are the same in all three modes; with nothing typed or dialed it says zero, as a turret at zero does.
+
+**Elevation below zero.** A rifle zeroed past 100 (the rifle screen takes 25 to 300) has ranges inside its zero where the bullet is above the line of sight and the turret comes *down*: a .223 77 gr zeroed at 200 yd wants about half a mil, 1.75 MOA, down at 100. Elevation is signed everywhere: positive is up, negative is down. It is written `D 0.5`, never with a minus; a come-up is written bare as before, except where the two are being told apart (a miss dialed the wrong way reads `U 0.5` against `D 0.5`, on the entry line and in Mirage's correction). `shot.side` carries the direction on an elevation step as it carries the side of a hold: -1 down, 1 up. On the pad and in BOTH the L/R key is a live `U` / `D` key on an elevation step (it starts on `U`); the elevation turret dials through zero. Grading is unchanged: the shot is flown with what was said and must land on the bar, so the right amount the wrong way is a miss, high.
+
+**The turrets** (`src/content/turret.ts`). One click is the scope's: 0.1 mil or 0.25 MOA. The elevation turret dials up to 30 mil or 100 MOA and down through zero to 10 mil or 35 MOA below it (a range inside the zero range); its sign is the direction. The windage turret dials through zero, 15 mil or 50 MOA to each side; its sign is the side. Whatever is dialed is kept as the same entry and side the pad would hold (`5.3`, `D 0.5`, `L 1.3`), so the entry line shows it live, the scope's readout follows the elevation turret, and ENTER grades it exactly as if it had been typed. A turret can be sent at zero. Each click is heard (`turret`) and felt (a light haptic), at most one per 25 ms however fast it spins; the click that reaches or passes a whole-number mark is the heavier `turret_mark`.
 
 ## The screen
 
@@ -48,8 +53,8 @@ Playfield 240 × 400 logical px; taller phones add HUD bands above and below.
 | Mirage and his bubble | 214–250 | Mirage 36×36 at the left (x 2–38); the bubble x 42–238 holds the question, then his reply |
 | Card strip | 214–250 | covers Mirage's row while the card is open (from the first question on; not during a correction) |
 | Prompt strip | 3–15 (in the top band), or 15–27 over the scope's top cap when there is no band | the question on one line while the card strip covers the bubble |
-| Entry line | 252–274 | what is being asked for and what is typed: `RANGE  585 YD`, `HOLD  R 0.8 MIL` |
-| Pad, or a turret | 276–400 | 4 columns × 4 rows; keys 58×29 with 2 px gaps, starting at x 1, y 278 |
+| Entry line | 252–274 | what is being asked for and what is typed: `RANGE  585 YD`, `HOLD  R 0.8 MIL`, `ELEVATION  D 0.5 MIL` |
+| Pad, a turret, or both | 276–400 | 4 columns × 4 rows; keys 58×29 with 2 px gaps, starting at x 1, y 278 |
 
 Pad layout:
 
@@ -60,7 +65,7 @@ Pad layout:
 L/R    0     .    ENTER
 ```
 
-`L/R` is one key that flips the wind side (it shows the side picked) and is dimmed when the step has no side. ENTER reads SEND on a `windHold` step. On a choice step the top three rows show the options as wide keys (up to three; a fourth takes the fourth row; all are 178×29, across the first three columns) and CARD and ZOOM stay in the right column.
+`L/R` is one key that flips the wind side (it shows the side picked) and is dimmed when the step has no side. On an elevation step it is live as `U` / `D`: up (the default) or down, for a range inside the zero range. ENTER reads SEND on a `windHold` step. On a choice step the top three rows show the options as wide keys (up to three; a fourth takes the fourth row; all are 178×29, across the first three columns) and CARD and ZOOM stay in the right column.
 
 Turret layout (INPUT set to TURRETS, on an `elev` or `windTyped` step):
 
@@ -72,7 +77,20 @@ Turret layout (INPUT set to TURRETS, on an `elev` or `windTyped` step):
  -1 CLICK   +1 CLICK   ENTER
 ```
 
-The drum covers the pad's first three columns and rows; ZERO, CARD, ZOOM and ENTER are the pad's right column (ZERO where BACK is); the two nudges are 88×29 under the drum. Every key is as tall as a pad key. Elevation is engraved `0 1 2 …`, windage `… L2 L1 0 R1 R2 …` with zero in rust; in MOA every second whole number is engraved. After the step is answered the turret stays, dimmed, through the flight and the feedback, and turns back to zero when the next one is asked.
+The drum covers the pad's first three columns and rows; ZERO, CARD, ZOOM and ENTER are the pad's right column (ZERO where BACK is); the two nudges are 88×29 under the drum. Every key is as tall as a pad key. Elevation is engraved `… D2 D1 0 U1 U2 …`, windage `… L2 L1 0 R1 R2 …`, each with zero in rust; in MOA every second whole number is engraved. After the step is answered the turret stays, dimmed, through the flight and the feedback, and turns back to zero when the next one is asked.
+
+Both together (INPUT set to BOTH, on an `elev` or `windTyped` step):
+
+```
+┌──────────────────────────────────┐
+│   drum strip 238×29 at (1,278)   │
+└──────────────────────────────────┘
+ 7     8     9    BACK  CARD  ZOOM
+ 4     5     6     0     .    L/R
+ 1     2     3    [    ENTER     ]
+```
+
+Six columns of keys 38×29 with 2 px gaps under the strip, so every key is as tall as a pad key; ENTER is three keys wide (118×29). It fills the pad's 122 px exactly and uses no band, so it is the same on every phone. The strip is the same scale at the same 4 px a click, a knurled edge over the engraving with the rust index in the middle. The L/R key reads `L` or `R` on a hold and `U` or `D` on an elevation. Mirage's row, the entry line and the scope are where they always are, and a step a turret does not answer shows the ordinary pad.
 
 **Scope scale.** At low power 1 mil of the target image is 14 logical px, so the circle shows ±6.9 mils; at high power 28 px (±3.4 mils). ZOOM flips between them. On a 3× phone a tenth of a mil is 4 to 9 device px.
 
@@ -150,7 +168,7 @@ A question (`Question`) has a kind, one or two spaced-repetition items, and one 
 
 | Kind | Shown | Steps | Flown? | Graded by |
 |---|---|---|---|---|
-| `dope` | a gauge bar at a stated range | `elev` | yes | within 1 click of the card's value |
+| `dope` | a gauge bar at a stated range | `elev` | yes | within 1 click of the card's value, signed: down (`D`) inside the zero range |
 | `windDope` | a gauge bar at a stated range; the reference wind from 3 or 9 | `windTyped` | yes | within 1 click, and the right side |
 | `read` | a plate; "HOW TALL?" or "HOW WIDE?" | `reading` | no | ±0.05 mil under 1 mil, ±0.1 mil from 1 mil (typed in MOA: the same windows, converted) |
 | `mill` | a plate and its size; "HOW FAR?" | `range` | no | within 5% of the true range |
@@ -262,7 +280,7 @@ The HUD shows progress, not a score. XP accumulates across strings into a rank: 
 
 **The save** (`src/meta`), schema version 1:
 
-- settings (music, sfx, haptics, input: `pad` or `turrets`; a save without it is on the pad);
+- settings (music, sfx, haptics, input: `pad`, `turrets` or `both`; a save without it is on the pad);
 - up to three rifle profiles and which is active;
 - memory for all 84 items (the active profile's view), plus each inactive profile's shelved elevation, wind and call items;
 - per string: finished, best hits; per unit: Qualification passed (the patch);
@@ -321,7 +339,7 @@ No music during a string: a low wind bed, and the shot. One menu song.
 
 ## Bots and balance
 
-Bots answer through `world.input` like a player. When a step is on a turret (`shot.dial`) they spin it to the clicks that read their answer, three clicks a tick, and send it: the same answers, so the same grades.
+Bots answer through `world.input` like a player. When a step is on a turret (`shot.dial`) they spin it to the clicks that read their answer, three clicks a tick, and send it: the same answers, so the same grades. With the number keys beside the turret (`shot.both`) they take turns: even questions typed, odd ones dialed. An elevation below zero is typed as its amount and the side key pressed to `D`, or dialed below zero.
 
 - `dopeBot`: knows everything; types the true values and holds the true wind. Must clear every string with no misses.
 - `learnerBot(skill)`: knows an item with a probability that grows with exposure and decays by the day; when it doesn't know, it answers with an error drawn from a spread (range ±12%, angles ±0.4 mil, wrong side one time in five). Even when it knows, it reads the reticle only to a few hundredths of a mil and slips now and then. Its rates (`SKILLS` and `LEARNER` in `tests/sim/bots.ts`) are a model calibrated by hand, not measured from people.

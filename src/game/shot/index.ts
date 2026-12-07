@@ -92,9 +92,10 @@ function turnDial(w: World, step: StepKind, delta: number, zero: boolean): void 
   s.clicks = to;
   s.entry = dialText(to, unit);
   s.typed = false;
-  if (step === 'elev') s.dialed = toMils(Number(s.entry), unit);
-  // Beside the keys, a turret brought back to zero keeps the side the L/R key shows.
-  else if (to !== 0 || !s.both) s.side = to < 0 ? -1 : 1;
+  // Below zero the elevation turret is dialed down: the sign is the side, as on windage.
+  if (step === 'elev') s.dialed = Math.sign(to) * toMils(Number(s.entry), unit) + 0;
+  // Beside the keys, a turret brought back to zero keeps the side its key shows.
+  if (to !== 0 || !s.both) s.side = to < 0 ? -1 : 1;
   w.events.emit('entryChanged', { text: s.entry, side: s.side });
   // A fast spin is many clicks a tick: one is heard per `soundGap`, and it is the heavy
   // one when a whole-number mark went by since the last click heard.
@@ -244,7 +245,9 @@ function typedStep(w: World, q: Question, step: StepKind, cmd: Cmd): void {
       s.said.range = value;
       // A whole shot: the turret is dialed for the range said, and the readout shows it.
       if (q.kind === 'whole') s.dialed = roundToClick(w.solver.at(value).elev, unit);
-    } else if (step === 'elev') s.said.elev = value = toMils(typed, unit);
+    }
+    // Signed like a hold: `side` −1 is down (a range inside the zero), and `+ 0` keeps zero 0.
+    else if (step === 'elev') s.said.elev = value = s.side * toMils(typed, unit) + 0;
     else if (step === 'reading') s.said.reading = value = toMils(typed, unit);
     // `+ 0`: a zero hold to the left is 0, not -0.
     else s.said.wind = value = s.side * toMils(typed, unit) + 0;
@@ -253,7 +256,8 @@ function typedStep(w: World, q: Question, step: StepKind, cmd: Cmd): void {
   }
   if (cmd === 'left' || cmd === 'right') {
     const side = cmd === 'left' ? -1 : 1;
-    if (step !== 'windTyped' || side === s.side) return;
+    // The side key: L / R of a hold, D / U of an elevation.
+    if ((step !== 'windTyped' && step !== 'elev') || side === s.side) return;
     s.side = side;
     entryChanged(w, 'key');
     return;
@@ -271,9 +275,27 @@ function followEntry(w: World, step: StepKind): void {
   // '' and '0.' are zero; '5.' is 5.
   const v = Number(s.entry);
   const n = Number.isFinite(v) ? Math.round(v / CLICK[unit]) : 0;
-  const mag = Math.min(n, dialMax(step, unit));
-  s.clicks = step === 'elev' ? mag : s.side * mag + 0;
-  if (step === 'elev') s.dialed = toMils(Number(dialText(mag, unit)), unit);
+  const mag = Math.min(n, s.side < 0 ? -dialMin(step, unit) : dialMax(step, unit));
+  s.clicks = s.side * mag + 0;
+  if (step === 'elev') s.dialed = s.side * toMils(Number(dialText(mag, unit)), unit) + 0;
+}
+
+/** On a `both` step the side key was pressed: the turret crosses zero. */
+function followSide(w: World, step: StepKind): void {
+  const s = w.shot;
+  const unit = w.rifle.scope.unit;
+  if (s.typed || s.entry === '') {
+    followEntry(w, step);
+    return;
+  }
+  // A dialed number is what the turret reads, so it stays inside the travel on that side.
+  const mag = Math.min(Math.abs(s.clicks), s.side < 0 ? -dialMin(step, unit) : dialMax(step, unit));
+  s.clicks = s.side * mag + 0;
+  if (dialText(mag, unit) !== s.entry) {
+    s.entry = dialText(mag, unit);
+    w.events.emit('entryChanged', { text: s.entry, side: s.side });
+  }
+  if (step === 'elev') s.dialed = s.side * toMils(Number(s.entry), unit) + 0;
 }
 
 /**
@@ -291,9 +313,10 @@ function bothStep(w: World, q: Question, step: StepKind, cmd: Cmd): void {
     return;
   }
   if (cmd === 'left' || cmd === 'right') {
-    // The side key: the turret goes across zero to the same amount.
+    // The side key: the turret goes across zero to the same amount (or to its stop).
+    const was = s.side;
     typedStep(w, q, step, cmd);
-    if (step === 'windTyped') s.clicks = s.side * Math.abs(s.clicks) + 0;
+    if (s.side !== was) followSide(w, step);
     return;
   }
   const edits = cmd === 'back' || cmd === 'dot' || (cmd.length === 2 && cmd.charCodeAt(0) === 100);

@@ -170,11 +170,14 @@ describe('dialed: the entry shows it', () => {
     expect(s.entry).toBe('4.7');
   });
 
-  it('never below zero, never past its travel', () => {
+  it('down through zero, and never past its travel', () => {
     const g = both((g) => dopeQ(g.world, 500));
     turn(g, -4);
-    expect([g.world.shot.entry, g.world.shot.clicks]).toEqual(['', 0]);
-    turn(g, 5000);
+    expect([g.world.shot.entry, g.world.shot.clicks, g.world.shot.side]).toEqual(['0.4', -4, -1]);
+    expect(g.world.shot.dialed).toBeCloseTo(-0.4, 12);
+    turn(g, -5000);
+    expect(g.world.shot.entry).toBe(TURRET.elevDown.mil.toFixed(1));
+    turn(g, 50000);
     expect(g.world.shot.entry).toBe(TURRET.elevMax.mil.toFixed(1));
   });
 
@@ -182,8 +185,12 @@ describe('dialed: the entry shows it', () => {
     const g = both((g) => dopeQ(g.world, 500));
     const s = g.world.shot;
     turn(g, 7);
+    // `right` is up, which it is already; `left` is down, to the same amount: never a click.
     tick(g, 'right');
+    expect(s.clicks).toBe(7);
     tick(g, 'left');
+    expect(s.clicks).toBe(-7);
+    tick(g, 'right');
     expect(s.clicks).toBe(7);
     const log = record(g.world, ['sfx']);
     tick(g, 'back');
@@ -326,11 +333,37 @@ describe('the side of a hold, from either', () => {
     expect(Object.is(s.said.wind, 0)).toBe(true);
   });
 
-  it('an elevation has no side', () => {
+  it('an elevation’s side is its direction: the key turns the drum down, the drum sets the key', () => {
     const g = both((g) => dopeQ(g.world, 500));
+    const s = g.world.shot;
     type(g, '2');
     tick(g, 'left');
-    expect([g.world.shot.side, g.world.shot.clicks]).toEqual([1, 20]);
+    expect([s.side, s.clicks, s.entry]).toEqual([-1, -20, '2']);
+    expect(s.dialed).toBeCloseTo(-2, 12);
+    tick(g, 'enter');
+    expect(s.said.elev).toBe(-2);
+    // Dialed below zero, the key shows D; typing after it keeps D.
+    const d = both((g) => dopeQ(g.world, 500));
+    turn(d, -5);
+    expect(d.world.shot.side).toBe(-1);
+    type(d, '0.7');
+    expect([d.world.shot.clicks, d.world.shot.side]).toEqual([-7, -1]);
+    tick(d, 'right');
+    expect([d.world.shot.clicks, d.world.shot.side]).toEqual([7, 1]);
+  });
+
+  it('a number dialed beyond the down travel comes to the stop when the key turns it down', () => {
+    const g = both((g) => dopeQ(g.world, 500));
+    const s = g.world.shot;
+    turn(g, 120);
+    tick(g, 'left');
+    expect([s.clicks, s.entry, s.side]).toEqual([-100, '10.0', -1]);
+    expect(s.dialed).toBeCloseTo(-10, 12);
+    // A typed one stays as typed, with the drum at the stop: what is typed is what is said.
+    const t = both((g) => dopeQ(g.world, 500));
+    type(t, '12');
+    tick(t, 'left');
+    expect([t.world.shot.clicks, t.world.shot.entry]).toEqual([-100, '12']);
   });
 });
 

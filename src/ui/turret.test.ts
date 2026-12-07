@@ -275,9 +275,10 @@ describe('a swipe turned into clicks', () => {
 });
 
 describe('what is engraved', () => {
-  it('elevation counts up; windage says its side, and zero is 0', () => {
+  it('elevation says up or down, windage its side, and zero is 0', () => {
     expect(turretNumber('elev', 0)).toBe('0');
-    expect(turretNumber('elev', 12)).toBe('12');
+    expect(turretNumber('elev', 12)).toBe('U12');
+    expect(turretNumber('elev', -2)).toBe('D2');
     expect(turretNumber('wind', 0)).toBe('0');
     expect(turretNumber('wind', 3)).toBe('R3');
     expect(turretNumber('wind', -3)).toBe('L3');

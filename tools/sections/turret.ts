@@ -42,16 +42,25 @@ const NONE: ReadonlySet<Cmd> = new Set();
 const ALL: ReadonlySet<Cmd> = new Set<Cmd>(['back', 'card', 'zoom', 'left', 'right', 'enter']);
 const DIGITS: readonly Cmd[] = ['d0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9', 'dot'];
 const ALL_BOTH: ReadonlySet<Cmd> = new Set<Cmd>([...ALL, ...DIGITS]);
-const NO_SIDE: ReadonlySet<Cmd> = new Set<Cmd>(['left']);
 
 const maxOf = (kind: TurretKind, unit: AngleUnit): number =>
   Math.round((kind === 'elev' ? TURRET.elevMax : TURRET.windMax)[unit] / CLICK[unit]);
+
+/** The elevation turret goes a little below zero; the windage turret as far each way. */
+const minOf = (kind: TurretKind, unit: AngleUnit): number =>
+  kind === 'elev' ? -Math.round(TURRET.elevDown[unit] / CLICK[unit]) : -maxOf(kind, unit);
+
+/** `L` / `R` before a hold, `D` before an elevation below zero. */
+const prefixOf = (kind: TurretKind, clicks: number): string =>
+  kind === 'wind' ? (clicks < 0 ? 'L' : clicks > 0 ? 'R' : '') : clicks < 0 ? 'D' : '';
 
 registerGallerySection('Turrets', (root, g) => {
   const t0 = turretLayout(TOP);
   const cards: Card[] = [
     { name: 'Elevation, mil: swipe the drum', kind: 'elev', unit: 'mil', at: () => 0, live: true },
     { name: 'Elevation, mil: at 4.7', kind: 'elev', unit: 'mil', at: () => 47 },
+    { name: 'Elevation, mil: D 0.5 (inside the zero)', kind: 'elev', unit: 'mil', at: () => -5 },
+    { name: 'Elevation, MOA: D 1.75', kind: 'elev', unit: 'moa', at: () => -7 },
     {
       name: 'Elevation, mil: mid-spin (0 to 10 and back)',
       kind: 'elev',
@@ -123,7 +132,7 @@ registerGallerySection('Turrets', (root, g) => {
     for (const v of views) {
       const { card } = v;
       const max = maxOf(card.kind, card.unit);
-      const min = card.kind === 'elev' ? 0 : -max;
+      const min = minOf(card.kind, card.unit);
       if (card.live) {
         v.clicks = Math.max(min, Math.min(max, v.clicks + spinTick(v.spin)));
         v.pos += (v.clicks - v.pos) * (1 - Math.exp(-dt * 40));
@@ -135,7 +144,7 @@ registerGallerySection('Turrets', (root, g) => {
       v.c.ctx.fillRect(0, 0, 240, H);
       const amount = (Math.abs(v.clicks) * CLICK[card.unit]).toFixed(card.unit === 'mil' ? 1 : 2);
       drawEntryLine(v.r, ENTRY_Y, card.kind === 'elev' ? 'ELEVATION' : 'HOLD', amount, {
-        prefix: card.kind === 'wind' && v.clicks !== 0 ? (v.clicks < 0 ? 'L' : 'R') : '',
+        prefix: prefixOf(card.kind, v.clicks),
         suffix: card.unit === 'mil' ? 'MIL' : 'MOA',
       });
       pad.disabled = card.dimmed ? ALL : NONE;
@@ -158,6 +167,13 @@ registerGallerySection('Turret and number keys together', (root, g) => {
     { name: 'Elevation, mil: swipe the strip', kind: 'elev', unit: 'mil', at: () => 0, live: true },
     { name: 'Elevation, mil: 4.7 typed', kind: 'elev', unit: 'mil', at: () => 47, typed: '4.7' },
     { name: 'Elevation, mil: dialed to its stop', kind: 'elev', unit: 'mil', at: () => 300 },
+    { name: 'Elevation, mil: D 0.5, the key on D', kind: 'elev', unit: 'mil', at: () => -5 },
+    {
+      name: 'Elevation, mil: mid-spin through zero',
+      kind: 'elev',
+      unit: 'mil',
+      at: (t) => 20 * Math.sin(t * 1.1),
+    },
     { name: 'Windage, mil: L 1.3 dialed', kind: 'wind', unit: 'mil', at: () => -13 },
     {
       name: 'Windage, mil: mid-spin through zero',
@@ -216,7 +232,7 @@ registerGallerySection('Turret and number keys together', (root, g) => {
     for (const v of views) {
       const { card } = v;
       const max = maxOf(card.kind, card.unit);
-      const min = card.kind === 'elev' ? 0 : -max;
+      const min = minOf(card.kind, card.unit);
       if (card.live) {
         v.clicks = Math.max(min, Math.min(max, v.clicks + spinTick(v.spin)));
         v.pos += (v.clicks - v.pos) * (1 - Math.exp(-dt * 40));
@@ -229,13 +245,15 @@ registerGallerySection('Turret and number keys together', (root, g) => {
       const dialed = (Math.abs(v.clicks) * CLICK[card.unit]).toFixed(card.unit === 'mil' ? 1 : 2);
       const wind = card.kind === 'wind';
       drawEntryLine(v.r, ENTRY_Y, wind ? 'HOLD' : 'ELEVATION', card.typed ?? dialed, {
-        prefix: wind ? (v.clicks < 0 ? 'L' : 'R') : '',
+        prefix: wind ? (v.clicks < 0 ? 'L' : 'R') : prefixOf('elev', v.clicks),
         suffix: card.unit === 'mil' ? 'MIL' : 'MOA',
         caret: card.typed !== undefined,
         t,
       });
-      pad.disabled = card.dimmed ? ALL_BOTH : wind ? NONE : NO_SIDE;
-      pad.side = wind && !card.dimmed ? (v.clicks < 0 ? -1 : 1) : 0;
+      // The side key is L / R on a hold, U / D on an elevation.
+      pad.disabled = card.dimmed ? ALL_BOTH : NONE;
+      pad.side = card.dimmed ? 0 : v.clicks < 0 ? -1 : 1;
+      pad.vertical = !wind;
       drawPad(v.r, t0.keys, pad);
       view.kind = card.kind;
       view.unit = card.unit;

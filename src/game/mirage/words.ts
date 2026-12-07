@@ -12,7 +12,7 @@ import {
 } from '../../content/mirage';
 import { plateById, plateSizeLabel } from '../../content/plates';
 import type { Rng } from '../../engine/rng';
-import { formatAngle, toUnit } from '../../optics';
+import { formatAngle, formatElev, toUnit } from '../../optics';
 import type { AngleUnit, Grade, Question, Rifle, UnitSystem, WindCall } from '../../sim/types';
 import { fillable, pickFresh } from './lines';
 
@@ -46,6 +46,12 @@ function holdText(mils: number, unit: AngleUnit): string {
   // Sided by what is shown: a hold that rounds to zero is not left or right of anything.
   if (Number(formatAngle(Math.abs(mils), unit)) === 0) return text;
   return `${mils < 0 ? 'L' : 'R'} ${text}`;
+}
+
+/** An elevation with its direction when it is down ("D 0.5 MIL"), and when `up` asks, up too. */
+function elevText(mils: number, unit: AngleUnit, up: boolean): string {
+  if (!Number.isFinite(mils)) return UNSAID;
+  return `${formatElev(mils, unit, up)} ${ANGLE_UNIT[unit]}`;
 }
 
 function readingText(mils: number, unit: AngleUnit): string {
@@ -112,8 +118,14 @@ export function missTexts(q: Question, grade: Grade, rifle: Rifle): MissTexts {
         said: rangeText(said.range, rifle.system),
         truth: rangeText(truth.range, rifle.system),
       };
-    case 'elev':
-      return { said: angleText(said.elev, unit), truth: angleText(truth.elev, unit) };
+    case 'elev': {
+      // Dialed the wrong way: both carry their direction ("U 0.5 MIL" / "D 0.5 MIL").
+      const crossed = said.elev * truth.elev < 0;
+      return {
+        said: elevText(said.elev, unit, crossed),
+        truth: elevText(truth.elev, unit, crossed),
+      };
+    }
     case 'wind':
     case 'windSide':
       return { said: holdText(said.wind, unit), truth: holdText(truth.wind, unit) };

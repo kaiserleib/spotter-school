@@ -51,6 +51,18 @@ export function formatAngle(mils: number, unit: AngleUnit): string {
 }
 
 /**
+ * An elevation as it is written: a come-up bare ("8.4"), one below the zero with its
+ * direction ("D 0.5"), never a minus. Inside the zero range the bullet is above the line of
+ * sight and the turret comes down. `up` marks a come-up too ("U 0.5"), for where the two
+ * are being told apart. What rounds to zero has no direction.
+ */
+export function formatElev(mils: number, unit: AngleUnit, up = false): string {
+  const text = formatAngle(Math.abs(mils), unit);
+  if (Number(text) === 0) return text;
+  return mils < 0 ? `D ${text}` : up ? `U ${text}` : text;
+}
+
+/**
  * How much bigger the reticle is drawn than its true angles at this power. First focal
  * plane: 1, always. Second: true at high power (2), so at low power (1) every mark
  * covers twice the angle it says.

@@ -33,7 +33,7 @@ import {
   cardLive,
   emptyEntryText,
   entryCaret,
-  entrySide,
+  entryPrefix,
   entryText,
   nextLive,
   OPT_CMDS,
@@ -217,7 +217,8 @@ export function padEntry(w: World): EntryText {
   if (e.typing) {
     e.value = w.shot.entry;
     e.caret = entryCaret(w.shot);
-    if (s.mode.sideLive || s.mode.turret?.kind === 'wind') e.prefix = entrySide(w.shot);
+    const step = w.shot.q?.steps[w.shot.step];
+    if (step) e.prefix = entryPrefix(w.shot, step);
   }
   return e;
 }
@@ -273,6 +274,9 @@ const KEYS: Readonly<Record<string, Cmd>> = {
   Backspace: 'back',
   KeyL: 'left',
   KeyR: 'right',
+  // An elevation's direction: down is the side key's `left`, up its `right`.
+  KeyD: 'left',
+  KeyU: 'right',
   Enter: 'enter',
   NumpadEnter: 'enter',
   Space: 'next',
@@ -301,6 +305,9 @@ export function cmdForKeyIn(w: World, code: string): Cmd | null {
     const opt = i >= 0 && i < m.options ? (OPT_CMDS[i] as Cmd) : null;
     return opt && m.live.has(opt) ? opt : null;
   }
+  // `U` / `D` are an elevation's; `L` / `R` a hold's, and the nudges of either turret.
+  if ((code === 'KeyU' || code === 'KeyD') && m.kind !== 'elev') return null;
+  if ((code === 'KeyL' || code === 'KeyR') && m.kind === 'elev' && m.sideLive) return null;
   if (!m.live.has(c === 'right' ? PAD_SIDE_CMD : c)) return null;
   if (c === 'enter' && m.kind === 'next') return 'next';
   return c;
@@ -340,6 +347,7 @@ function draw(w: World, r: Renderer, alpha: number): void {
   padState.pressed = down ? s.pressed : null;
   padState.disabled = m.disabled;
   padState.side = m.sideLive ? w.shot.side : 0;
+  padState.vertical = m.vertical;
   padState.enterLabel = m.enterLabel;
   drawPad(r, m.keys, padState);
   if (m.turret) {

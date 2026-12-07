@@ -267,10 +267,12 @@ const SKIRT_R: TextOpts = { color: PAPER.dark, font: 'small', shadow: false, ali
 // Engraved once, so a frame makes no strings.
 const WHOLE_MAX = 100;
 const N_UP: string[] = [];
+const N_DOWN: string[] = [];
 const N_LEFT: string[] = [];
 const N_RIGHT: string[] = [];
 for (let i = 0; i <= WHOLE_MAX; i++) {
-  N_UP.push(String(i));
+  N_UP.push(`U${i}`);
+  N_DOWN.push(`D${i}`);
   N_LEFT.push(`L${i}`);
   N_RIGHT.push(`R${i}`);
 }
@@ -280,11 +282,15 @@ const CLICK_NAME: Readonly<Record<AngleUnit, string>> = {
   moa: `${CLICK.moa} MOA CLICKS`,
 };
 
-/** What is engraved at whole number `n` (negative: left of zero on the windage drum). */
+/**
+ * What is engraved at whole number `n`: `D2 D1 0 U1 U2` on the elevation drum, which goes
+ * a little below zero, `L2 L1 0 R1 R2` on the windage drum.
+ */
 export function turretNumber(kind: TurretKind, n: number): string {
   if (n === 0) return '0';
   const a = Math.min(Math.abs(n), WHOLE_MAX);
-  return (kind === 'elev' ? N_UP : n < 0 ? N_LEFT : N_RIGHT)[a] as string;
+  if (kind === 'elev') return (n < 0 ? N_DOWN : N_UP)[a] as string;
+  return (n < 0 ? N_LEFT : N_RIGHT)[a] as string;
 }
 
 /** The column, from the drum's left, where click `k` shows with the drum at `pos`; −1 when it is round the back. */
@@ -398,7 +404,8 @@ export function drawTurret(r: Renderer, drum: TurretRect, v: TurretView): void {
     if (col < 0) continue;
     const facing = Math.cos((k - v.pos) * STEP);
     const whole = k % per === 0;
-    const zero = k === 0 && v.kind === 'wind';
+    // Both drums turn through zero: it is the mark in rust.
+    const zero = k === 0;
     if (whole) {
       r.rect(x + col, foot - TICK.major, 1, TICK.major, zero ? RUST.base : INK);
       const n = k / per;
@@ -479,11 +486,12 @@ export function drawTurretStrip(r: Renderer, drum: TurretRect, v: TurretView): v
     if (col < edgeL || col >= edgeR) continue;
     const facing = Math.cos((k - v.pos) * STRIP_STEP);
     const whole = k % per === 0;
-    const zero = k === 0 && v.kind === 'wind';
+    // Both drums turn through zero: it is the mark in rust.
+    const zero = k === 0;
     if (whole) {
       r.rect(x + col, foot - STRIP_TICK.major, 1, STRIP_TICK.major, zero ? RUST.base : INK);
       const n = k / per;
-      if (facing > 0.5 && n % numEvery === 0) {
+      if (facing > 0.6 && n % numEvery === 0) {
         if (zero) r.rect(x + col - 1, foot - STRIP_TICK.major, 3, STRIP_TICK.major, RUST.base);
         r.text(turretNumber(v.kind, n), x + col, y + STRIP_NUM_Y, zero ? NUM_ZERO : NUM);
       }

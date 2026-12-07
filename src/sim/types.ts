@@ -17,7 +17,7 @@ export const WORLD_H = 400;
 
 /**
  * One press. `d0`..`d9`, `dot`, `back` edit the entry. `left` / `right` pick the wind
- * hold's side. `enter` submits the step (SEND, on a hold step). On a step answered on a
+ * hold's side, and on an elevation step its direction (`left` down, `right` up). `enter` submits the step (SEND, on a hold step). On a step answered on a
  * turret (`shot.dial`) `left` / `right` turn it one click down / up and `back` returns it
  * to zero; with the number keys beside the turret (`shot.both`) they are the pad's again.
  * `card` opens or shuts
@@ -247,7 +247,11 @@ export interface Shot {
    * On a `both` step it is whichever was done last, and '' until either is.
    */
   entry: string;
-  /** Wind side picked for a typed hold: -1 left, 1 right. On a turret it follows the dial. */
+  /**
+   * Wind side picked for a typed hold: -1 left, 1 right. On an `elev` step it is the
+   * elevation's direction: -1 down (a range inside the zero range), 1 up. On a turret it
+   * follows the dial.
+   */
   side: -1 | 1;
   /** This step is answered on a turret, not typed (`world.turrets` when it was asked). */
   dial: boolean;

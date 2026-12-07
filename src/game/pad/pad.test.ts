@@ -144,16 +144,75 @@ describe('disabled keys', () => {
     expect(disabled(staged({ kind: 'mill' }))).toEqual(sorted(['dot', PAD_SIDE_CMD, 'card']));
   });
 
-  it('elevation and reading have a point and no side', () => {
-    expect(disabled(staged({ kind: 'dope' }))).toEqual(sorted([PAD_SIDE_CMD, 'card']));
+  it('a reading has a point and no side; an elevation has its direction on the side key', () => {
     expect(disabled(staged({ kind: 'read' }))).toEqual(sorted([PAD_SIDE_CMD, 'card']));
+    const w = staged({ kind: 'dope' });
+    expect(disabled(w)).toEqual(['card']);
+    expect([padMode(w).sideLive, padMode(w).vertical]).toEqual([true, true]);
+    // One key that flips: U gives `left` (down), D gives `right` (up).
+    expect(tap(w, PAD_SIDE_CMD)).toBe('left');
+    w.shot.side = -1;
+    expect(tap(w, PAD_SIDE_CMD)).toBe('right');
+  });
+
+  it('after a miss the right elevation says D when it is down, and both say which way when crossed', () => {
+    const miss = (said: number, truth: number): World => {
+      const w = staged({ kind: 'dope', phase: 'feedback', cause: 'elev', said: { elev: said } });
+      // The fixture's truth is the solver's: these are stand-in angles, set by hand.
+      w.shot.truth.elev = truth;
+      return w;
+    };
+    expect(padEntry(miss(0.5, -0.5))).toMatchObject({ value: '0.5', prefix: 'U', truth: 'D 0.5' });
+    expect(padEntry(miss(-0.9, -0.5))).toMatchObject({ value: '0.9', prefix: 'D', truth: 'D 0.5' });
+    expect(padEntry(miss(-0.5, 0.5))).toMatchObject({ value: '0.5', prefix: 'D', truth: 'U 0.5' });
+    // A come-up missed as a come-up reads as it always did.
+    expect(padEntry(miss(4.7, 2.9))).toMatchObject({ value: '4.7', prefix: '', truth: '2.9' });
+  });
+
+  it('keyboard: U and D are an elevation’s, L and R a hold’s', () => {
+    const e = staged({ kind: 'dope' });
+    expect(cmdForKeyIn(e, 'KeyD')).toBe('left');
+    expect(cmdForKeyIn(e, 'KeyU')).toBe('right');
+    expect(cmdForKeyIn(e, 'KeyL')).toBeNull();
+    expect(cmdForKeyIn(e, 'KeyR')).toBeNull();
+    const h = staged({ kind: 'windDope' });
+    expect(cmdForKeyIn(h, 'KeyL')).toBe('left');
+    expect(cmdForKeyIn(h, 'KeyR')).toBe('right');
+    expect(cmdForKeyIn(h, 'KeyU')).toBeNull();
+    expect(cmdForKeyIn(h, 'KeyD')).toBeNull();
+    for (const kind of ['read', 'mill', 'clock'] as const) {
+      expect(cmdForKeyIn(staged({ kind }), 'KeyU'), kind).toBeNull();
+      expect(cmdForKeyIn(staged({ kind }), 'KeyD'), kind).toBeNull();
+    }
+    // On the elevation turret both pairs are its nudges; on the windage turret only L and R.
+    const te = staged({ kind: 'dope', dial: true });
+    expect([cmdForKeyIn(te, 'KeyD'), cmdForKeyIn(te, 'KeyU')]).toEqual(['left', 'right']);
+    expect([cmdForKeyIn(te, 'KeyL'), cmdForKeyIn(te, 'KeyR')]).toEqual(['left', 'right']);
+    const tw = staged({ kind: 'windDope', dial: true });
+    expect([cmdForKeyIn(tw, 'KeyD'), cmdForKeyIn(tw, 'KeyU')]).toEqual([null, null]);
+  });
+
+  it('the entry line writes an elevation that is down as `D`, and a come-up bare', () => {
+    const w = staged({ kind: 'dope', entry: '0.5' });
+    expect(padEntry(w)).toMatchObject({ value: '0.5', prefix: '' });
+    w.shot.side = -1;
+    expect(padEntry(w)).toMatchObject({ value: '0.5', prefix: 'D' });
+    // On a turret it follows the dial.
+    const t = staged({ kind: 'dope', dial: true, clicks: -7, side: -1, entry: '0.7' });
+    expect(padEntry(t)).toMatchObject({ value: '0.7', prefix: 'D' });
+    // In flight, from what was said.
+    const f = staged({ kind: 'dope', phase: 'flight', entry: '0.5', said: { elev: -0.5 } });
+    expect(padEntry(f)).toMatchObject({ value: '0.5', prefix: 'D' });
+    const up = staged({ kind: 'dope', phase: 'flight', entry: '0.5', said: { elev: 0.5 } });
+    expect(padEntry(up)).toMatchObject({ value: '0.5', prefix: '' });
   });
 
   it('a typed wind has the side', () => {
     const w = staged({ kind: 'call', side: -1 });
     expect(disabled(w)).toEqual(['card']);
     expect(padMode(w).sideLive).toBe(true);
-    expect(padMode(staged({ kind: 'dope' })).sideLive).toBe(false);
+    expect(padMode(w).vertical).toBe(false);
+    expect(padMode(staged({ kind: 'read' })).sideLive).toBe(false);
   });
 
   it('CARD is live only in a peek string', () => {
@@ -703,16 +762,16 @@ describe('a turret and the number keys together (INPUT set to BOTH)', () => {
     }
   });
 
-  it('elevation: the digits, the point and BACK are live; L/R and CARD are not', () => {
+  it('elevation: the digits, the point, BACK and the U/D key are live; CARD is not', () => {
     const w = both({ kind: 'dope' });
-    expect(disabled(w)).toEqual(sorted(['card', PAD_SIDE_CMD]));
-    expect(padMode(w).sideLive).toBe(false);
+    expect(disabled(w)).toEqual(['card']);
+    expect([padMode(w).sideLive, padMode(w).vertical]).toEqual([true, true]);
     for (const d of DIGITS) expect(tap(w, d)).toBe(d);
     expect(tap(w, 'dot')).toBe('dot');
     expect(tap(w, 'back')).toBe('back');
     expect(tap(w, 'enter')).toBe('enter');
-    expect(tap(w, PAD_SIDE_CMD)).toBeNull();
-    expect(disabled(both({ kind: 'dope' }, 'peek'))).toEqual([PAD_SIDE_CMD]);
+    expect(tap(w, PAD_SIDE_CMD)).toBe('left');
+    expect(disabled(both({ kind: 'dope' }, 'peek'))).toEqual([]);
   });
 
   it('a hold: the L/R key is the side key, and flips whichever side is picked', () => {
@@ -737,7 +796,7 @@ describe('a turret and the number keys together (INPUT set to BOTH)', () => {
     expect(turretAt(w, seven.x + 5, seven.y + 5)).toBe(false);
   });
 
-  it('keyboard: digits, the point and Backspace type; L and R are the side on a hold only', () => {
+  it('keyboard: digits, the point and Backspace type; L / R are a hold’s side, U / D an elevation’s', () => {
     const e = both({ kind: 'dope' });
     expect(cmdForKeyIn(e, 'Digit5')).toBe('d5');
     expect(cmdForKeyIn(e, 'Numpad0')).toBe('d0');
@@ -746,6 +805,8 @@ describe('a turret and the number keys together (INPUT set to BOTH)', () => {
     expect(cmdForKeyIn(e, 'Enter')).toBe('enter');
     expect(cmdForKeyIn(e, 'KeyL')).toBeNull();
     expect(cmdForKeyIn(e, 'KeyR')).toBeNull();
+    expect(cmdForKeyIn(e, 'KeyD')).toBe('left');
+    expect(cmdForKeyIn(e, 'KeyU')).toBe('right');
     const h = both({ kind: 'windDope' });
     expect(cmdForKeyIn(h, 'KeyL')).toBe('left');
     expect(cmdForKeyIn(h, 'KeyR')).toBe('right');
