@@ -23,6 +23,7 @@ const STEPS: Readonly<Record<QuestionKind, StepKind[]>> = {
   clock: ['clockValue', 'clockHold'],
   call: ['windTyped'],
   whole: ['range', 'windHold'],
+  hunt: ['range', 'hold'],
 };
 
 export interface Fixture {
@@ -69,6 +70,8 @@ export function fixtureQuestion(
     wind: kind === 'dope' || kind === 'read' || kind === 'mill' ? null : wind,
     dim: 'h',
     zoom: 1,
+    animal: null,
+    facing: 1,
   };
 }
 
@@ -87,6 +90,8 @@ export function fixtureTruth(w: World, q: Question): Truth {
     reading: q.plateH,
     clockValue: value,
     clockHold: q.wind ? clockSide(q.wind.clock) : 0,
+    holdX: 0,
+    holdY: 0,
   };
 }
 
@@ -118,6 +123,7 @@ export function stageShot(w: World, f: Fixture): void {
       impactX: 0,
       impactY: 0,
       hit: cause === null,
+      body: false,
       truth: shot.truth,
       said: shot.said,
     };

@@ -21,6 +21,7 @@ import { rankLine, streakLine, titleLine, titleLineKind, type TitleLineKind } fr
 
 const LABELS: Readonly<Record<string, string>> = {
   play: 'PLAY',
+  hunt: 'HUNT',
   rifle: 'RIFLE',
   card: 'DOPE CARD',
   stats: 'STATS',
@@ -98,7 +99,9 @@ export class TitleScene extends MenuScene {
     const x0 = (w - wide) / 2;
     const x1 = x0 + wide - half;
     this.menu.setItems([
-      this.button('play', x0, y0, wide, 28),
+      // The course and the Hunt side by side: two ways in, each as big as any button below.
+      this.button('play', x0, y0, half, 28),
+      this.button('hunt', x1, y0, half, 28),
       this.button('rifle', x0, y0 + 36, half, 24),
       this.button('card', x1, y0 + 36, half, 24),
       this.button('stats', x0, y0 + 66, half, 24),
@@ -117,6 +120,7 @@ export class TitleScene extends MenuScene {
     if (it.id === 'rifle') this.later(() => flow.rifle());
     else if (it.id === 'card') this.later(() => flow.card());
     else if (it.id === 'stats') this.later(() => flow.stats());
+    else if (it.id === 'hunt') this.later(() => flow.hunt());
     else this.later(() => flow.course());
   }
 
@@ -153,7 +157,7 @@ export class TitleScene extends MenuScene {
       drawButton(r, it, LABELS[it.id] ?? it.id, {
         focused: this.focused(it.id),
         pressed: this.pressed(it.id),
-        tone: it.id === 'play' ? 'gold' : 'rust',
+        tone: it.id === 'play' || it.id === 'hunt' ? 'gold' : 'rust',
         t: this.t,
       });
     }

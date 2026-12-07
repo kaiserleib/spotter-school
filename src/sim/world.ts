@@ -139,6 +139,8 @@ export const emptyTruth = (): Truth => ({
   reading: 0,
   clockValue: 0,
   clockHold: 0,
+  holdX: 0,
+  holdY: 0,
 });
 
 export const emptySaid = (): Said => ({
@@ -148,6 +150,8 @@ export const emptySaid = (): Said => ({
   reading: NaN,
   clockValue: NaN,
   clockHold: NaN,
+  aimX: NaN,
+  aimY: NaN,
 });
 
 function createShot(): Shot {

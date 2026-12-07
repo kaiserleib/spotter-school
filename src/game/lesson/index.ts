@@ -14,6 +14,7 @@ import type { Grade, MirageMood, Question } from '../../sim/types';
 import type { System, World } from '../../sim/world';
 import {
   FAIR_FALLBACK,
+  fairHuntItems,
   fairMillItems,
   matchQuestion,
   questionForItem,
@@ -203,6 +204,12 @@ export function startRun(w: World, startCounted = 0): void {
     const kept = d.pool.filter((i) => ITEMS[i]?.kind !== 'mill' || fair.includes(i));
     // A pool whose plates are all unfair keeps them: the fallback covers it.
     if (kept.some((i) => ITEMS[i]?.kind === 'mill')) d.pool = kept;
+  }
+  if (spec.ask === 'hunt') {
+    // Animals this rifle can't hold over for at their distance are left out, while any are left.
+    const fair = fairHuntItems(w.solver);
+    const kept = d.pool.filter((i) => fair.includes(i));
+    if (kept.length > 0) d.pool = kept;
   }
   d.review = reviewPool(w.memory, spec, w.today);
   for (let i = 0; i < d.pool.length; i++) {

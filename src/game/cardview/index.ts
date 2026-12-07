@@ -32,7 +32,10 @@ export function cardPage(w: World): CardStripPage {
   if (unit === 6) return 'clock';
   // A whole shot is milled first, then held: each step gets the page it needs.
   const s = w.shot;
-  if (s.q?.kind === 'whole' && s.q.steps[s.step] === 'range' && s.phase === 'ask') return 'formula';
+  // A hunt shot the same way: the formula to range the chest, the dope to hold over.
+  const kind = s.q?.kind;
+  if ((kind === 'whole' || kind === 'hunt') && s.q?.steps[s.step] === 'range' && s.phase === 'ask')
+    return 'formula';
   return 'dope';
 }
 

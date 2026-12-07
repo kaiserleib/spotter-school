@@ -9,6 +9,9 @@ import {
   CORRECTION_VARS,
   CORRECTIONS,
   fillLine,
+  HUNT_CORRECTIONS,
+  HUNT_INTROS,
+  HUNT_LINES,
   MIRAGE_LINE_WIDTH,
   MIRAGE_LINES,
   MIRAGE_MAX_ROWS,
@@ -44,6 +47,7 @@ const CAUSES: readonly MissCause[] = [
   'clockValue',
   'clockHold',
   'time',
+  'hold',
 ];
 
 // The longest value each placeholder can take: a range and an angle for {said} and {was}.
@@ -63,8 +67,27 @@ const TEMPLATES = [
   ...CAUSES.flatMap((cause) => CORRECTIONS[cause].map((line) => ({ where: cause, line }))),
   ...RANGE_FLOWN_CORRECTIONS.map((line) => ({ where: 'range (flown)', line })),
 ];
-const INTROS = STRING_INTROS.map((line, unit) => ({ where: `intro ${unit}`, line }));
-const ALL: readonly { where: string; line: string }[] = [...SPOKEN, ...TEMPLATES, ...INTROS];
+const INTROS = [
+  ...STRING_INTROS.map((line, unit) => ({ where: `intro ${unit}`, line })),
+  ...Object.entries(HUNT_INTROS).map(([kind, line]) => ({ where: `hunt intro ${kind}`, line })),
+];
+// The Hunt's own words: lines said as they are, and templates with their numbers.
+const HUNT_SPOKEN = (['vital', 'cease', 'pass', 'coldHit', 'coldMiss'] as const).flatMap((k) =>
+  HUNT_LINES[k].map((line) => ({ where: `hunt ${k}`, line })),
+);
+const HUNT_TEMPLATES = [
+  ...HUNT_LINES.body.map((line) => ({ where: 'hunt body', line })),
+  ...(['range', 'wind', 'calm'] as const).flatMap((k) =>
+    HUNT_CORRECTIONS[k].map((line) => ({ where: `hunt ${k}`, line })),
+  ),
+];
+const ALL: readonly { where: string; line: string }[] = [
+  ...SPOKEN,
+  ...TEMPLATES,
+  ...INTROS,
+  ...HUNT_SPOKEN,
+  ...HUNT_TEMPLATES,
+];
 
 function placeholders(line: string): string[] {
   return [...line.matchAll(/\{(\w*)\}/g)].map((m) => m[1] as string);
@@ -191,11 +214,59 @@ describe('every line and template', () => {
   });
 
   it('is never said twice', () => {
-    const lines = [...SPOKEN, ...INTROS].map((l) => l.line);
+    const lines = [...SPOKEN, ...INTROS, ...HUNT_SPOKEN, ...HUNT_TEMPLATES].map((l) => l.line);
     expect(new Set(lines).size).toBe(lines.length);
     for (const cause of CAUSES) {
       expect(new Set(CORRECTIONS[cause]).size, cause).toBe(CORRECTIONS[cause].length);
     }
+  });
+});
+
+describe('the Hunt', () => {
+  it('has its openers, its hits, its body hits, its corrections, its cease-fires and its passes', () => {
+    expect(Object.keys(HUNT_INTROS)).toEqual(['open', 'peek', 'test']);
+    expect(HUNT_LINES.vital.length).toBeGreaterThanOrEqual(4);
+    expect(HUNT_LINES.body.length).toBeGreaterThanOrEqual(4);
+    expect(HUNT_LINES.cease.length).toBeGreaterThanOrEqual(2);
+    expect(HUNT_LINES.pass.length).toBeGreaterThanOrEqual(2);
+    expect(HUNT_CORRECTIONS.range.length).toBeGreaterThanOrEqual(3);
+    expect(HUNT_CORRECTIONS.wind.length).toBeGreaterThanOrEqual(3);
+    expect(HUNT_CORRECTIONS.calm.length).toBeGreaterThanOrEqual(2);
+    expect(CORRECTIONS.hold.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('opens a hunt string with a full bubble, whatever line follows', () => {
+    for (const kind of ['open', 'peek', 'test'] as const) {
+      const intro = HUNT_INTROS[kind];
+      expect(intro.length, intro).toBeLessThanOrEqual(MIRAGE_LINE_WIDTH);
+      for (const open of OPEN_LINES[kind]) {
+        expect(wrapLine(`${intro} ${open}`).length, `${intro} ${open}`).toBe(MIRAGE_MAX_ROWS);
+      }
+    }
+  });
+
+  it('says what it says plainly, and gives the numbers where a miss has them', () => {
+    for (const { where, line } of HUNT_SPOKEN) expect(placeholders(line), where).toEqual([]);
+    // A body hit is told by where it struck from the vital zone.
+    for (const line of HUNT_LINES.body) {
+      expect(new Set(placeholders(line)), line).toEqual(new Set(['dir', 'off']));
+    }
+    const vars = ['said', 'was', 'dir', 'off'];
+    for (const { where, line } of HUNT_TEMPLATES) {
+      const used = placeholders(line);
+      expect(used.length, `${where}: ${line}`).toBeGreaterThan(0);
+      for (const p of used) expect(vars, `${where}: ${line}`).toContain(p);
+    }
+    for (const line of HUNT_CORRECTIONS.range) {
+      expect(placeholders(line), line).toEqual(expect.arrayContaining(['said', 'was']));
+    }
+  });
+
+  it('never talks about killing, blood or steel', () => {
+    const banned = /KILL|DEAD|DIE|DYING|BLOOD|BLEED|WOUND|GUT|MEAT|CARCASS|DROP(PED|S)? IT|STEEL/;
+    const hunt = [...HUNT_SPOKEN, ...HUNT_TEMPLATES, ...CORRECTIONS.hold.map((line) => ({ line }))];
+    for (const { line } of hunt) expect(line).not.toMatch(banned);
+    for (const line of Object.values(HUNT_INTROS)) expect(line).not.toMatch(banned);
   });
 });
 

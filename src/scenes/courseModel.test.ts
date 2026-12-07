@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LESSON_IDS, MATCH_ID, REVIEW_ID, UNITS } from '../content/course';
+import { isHuntLesson, LESSON_IDS, MATCH_ID, REVIEW_ID, UNITS } from '../content/course';
 import { dueCount } from '../game/srs';
 import { applyLesson, createDefaultSave, type SaveData } from '../meta';
 import { debugSave } from '../ui/debugSaves';
@@ -49,7 +49,8 @@ describe('course cards', () => {
 
   it('lists every string of the course once, by its lesson id', () => {
     const ids = courseItems(all(), TODAY).map((i) => i.id);
-    expect([...ids].sort()).toEqual([...LESSON_IDS].sort());
+    // The Hunt's strings are on its own screen, not here.
+    expect([...ids].sort()).toEqual(LESSON_IDS.filter((id) => !isHuntLesson(id)).sort());
     expect(ids[0]).toBe(REVIEW_ID);
     expect(ids[ids.length - 1]).toBe(MATCH_ID);
   });

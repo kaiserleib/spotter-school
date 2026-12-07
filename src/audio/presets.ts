@@ -194,6 +194,21 @@ export const SFX = {
     },
     { wave: 'sine', freq: 110, freqEnd: 60, attack: 0.004, decay: 0.09, vol: 0.1 },
   ],
+  // The Hunt: a strike on the animal, heard late like the steel. Dull and low, with
+  // nothing that rings: a sine falling away under a soft, muffled knock.
+  thump: [
+    { wave: 'sine', freq: 92, freqEnd: 46, attack: 0.004, decay: 0.22, release: 0.05, vol: 0.26 },
+    {
+      wave: 'noise',
+      freq: 0.4,
+      freqEnd: 0.2,
+      attack: 0.003,
+      decay: 0.07,
+      vol: 0.1,
+      lowpass: 420,
+      lowpassEnd: 160,
+    },
+  ],
 
   // --- The pad: heard hundreds of times a session, so barely there. ---
   key: [

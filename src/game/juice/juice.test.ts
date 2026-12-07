@@ -441,7 +441,7 @@ describe('the patch drop', () => {
   it('ignores a unit with no patch, and a world without juice', () => {
     const { g, s, log } = setup();
     dropPatch(g.world, 0);
-    dropPatch(g.world, 11);
+    dropPatch(g.world, 12);
     expect(s.patchT).toBe(-1);
     expect(log).toEqual([]);
     const bare = createGame({ modules: [] });

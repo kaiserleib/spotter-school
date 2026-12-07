@@ -9,6 +9,7 @@ import { copyMemory, copyRifle } from '../sim/world';
 import { dayNumber } from './day';
 import {
   applyLesson,
+  coldBoreExtrasOf,
   currentColdBoreRun,
   currentStreak,
   daysSince,
@@ -179,7 +180,7 @@ export function bestHits(lessonId: string): number {
   return store.data.progress.best[lessonId] ?? 0;
 }
 
-/** Unit 1..10. */
+/** Unit 1..10, or 11 for the Hunt. */
 export function hasPatch(unit: number): boolean {
   return store.data.progress.patches.includes(unit);
 }
@@ -187,6 +188,11 @@ export function hasPatch(unit: number): boolean {
 /** Units whose patch is earned, ascending: passed Qualifications, and 10 after a clean Match stage. */
 export function passedUnits(): number[] {
   return [...store.data.progress.patches];
+}
+
+/** What Cold Bore may draw besides the passed units' items: see `coldBoreExtrasOf`. */
+export function coldBoreExtras(): readonly number[] {
+  return coldBoreExtrasOf(store.data);
 }
 
 export function coldBoreUnlocked(): boolean {

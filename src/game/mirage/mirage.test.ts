@@ -80,6 +80,7 @@ const STEPS: Readonly<Record<QuestionKind, StepKind[]>> = {
   clock: ['clockValue', 'clockHold'],
   call: ['windTyped'],
   whole: ['range', 'windHold'],
+  hunt: ['range', 'hold'],
 };
 
 function question(kind: QuestionKind, over: Partial<Question> = {}): Question {
@@ -99,6 +100,8 @@ function question(kind: QuestionKind, over: Partial<Question> = {}): Question {
     wind: null,
     dim: 'h',
     zoom: 1,
+    animal: null,
+    facing: 1,
     ...over,
   };
 }
@@ -115,6 +118,7 @@ function grade(
     impactX: over.x ?? 0,
     impactY: over.y ?? 0,
     hit: false,
+    body: false,
     truth: { ...emptyTruth(), ...over.truth },
     said: { ...emptySaid(), ...over.said },
   };

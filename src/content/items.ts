@@ -1,9 +1,10 @@
 // The spaced-repetition items (docs/design.md → "Spaced repetition"). An item's id is its
 // index in ITEMS and is stored in saves: never reorder, only append.
 import type { PlateId, QuestionKind } from '../sim/types';
+import { ANIMALS, HUNT_MIN_RANGE, type AnimalId } from './animals';
 import { PLATES } from './plates';
 
-export type ItemKind = 'elev' | 'wind' | 'clock' | 'read' | 'mill' | 'call';
+export type ItemKind = 'elev' | 'wind' | 'clock' | 'read' | 'mill' | 'call' | 'hunt';
 
 /** The hundreds the dope card lists, in the rifle's range unit. */
 export const CARD_RANGES: readonly number[] = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000];
@@ -47,6 +48,18 @@ export const WIND_STRENGTHS = {
 export const FULL_HOURS: readonly number[] = [3, 9];
 export const PART_HOURS: readonly number[] = [1, 2, 4, 5, 7, 8, 10, 11];
 
+/**
+ * Range bands for the Hunt, in the rifle's range unit (yards and metres alike): [from, to),
+ * and the last one takes its top as well. An animal has an item for a band only where its
+ * `maxRange` leaves at least `HUNT_MIN_SPAN` of it.
+ */
+export const HUNT_BANDS: readonly (readonly [number, number])[] = [
+  [HUNT_MIN_RANGE, 250],
+  [250, 400],
+  [400, 600],
+];
+export const HUNT_MIN_SPAN = 50;
+
 export interface ItemDef {
   id: number;
   /** Stable, readable: "elev:600", "mill:ipsc:1", "call:2:1:full". */
@@ -58,10 +71,12 @@ export interface ItemDef {
   hour: number;
   /** read: the dimension. */
   dim: 'h' | 'w';
-  /** read, mill: index into ANGLE_BANDS. call: index into CALL_BANDS. */
+  /** read, mill: index into ANGLE_BANDS. call: index into CALL_BANDS. hunt: index into HUNT_BANDS. */
   band: number;
   /** mill: the plate. */
   plate: PlateId | null;
+  /** hunt: the animal. */
+  animal: AnimalId | null;
   /** call: index into WIND_STRENGTHS. */
   strength: number;
   /** call: a full-value hour, or a part-value one. */
@@ -95,9 +110,11 @@ function build(): ItemDef[] {
       dim: 'h',
       band: 0,
       plate: null,
+      animal: null,
       strength: 0,
       full: false,
-      perRifle: kind === 'elev' || kind === 'wind' || kind === 'call',
+      // A hunt item is the hold for an animal at a distance: the rifle's, like its dope.
+      perRifle: kind === 'elev' || kind === 'wind' || kind === 'call' || kind === 'hunt',
       ...patch,
     });
   };
@@ -115,11 +132,20 @@ function build(): ItemDef[] {
     for (let s = 0; s < 3; s++)
       for (const full of [true, false])
         add(`call:${b}:${s}:${full ? 'full' : 'part'}`, 'call', { band: b, strength: s, full });
+  // The Hunt (T30), appended: everything above keeps the id it has in every save.
+  for (const a of ANIMALS)
+    for (let b = 0; b < HUNT_BANDS.length; b++) {
+      const band = HUNT_BANDS[b] as readonly [number, number];
+      if (Math.min(a.maxRange, band[1]) - band[0] >= HUNT_MIN_SPAN)
+        add(`hunt:${a.id}:${b}`, 'hunt', { animal: a.id, band: b });
+    }
   return out;
 }
 
 export const ITEMS: readonly ItemDef[] = build();
 export const ITEM_COUNT = ITEMS.length;
+/** How many items there were before the Hunt: the ten units' own. Saves from then have this many. */
+export const COURSE_ITEM_COUNT = ITEMS.filter((i) => i.kind !== 'hunt').length;
 
 export function itemsOf(kind: ItemKind): number[] {
   return ITEMS.filter((i) => i.kind === kind).map((i) => i.id);
@@ -137,4 +163,5 @@ export const QUESTION_OF_ITEM: Readonly<Record<ItemKind, QuestionKind>> = {
   read: 'read',
   mill: 'mill',
   call: 'call',
+  hunt: 'hunt',
 };

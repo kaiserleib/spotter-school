@@ -48,6 +48,7 @@ Prefixes are registered in `tests/ids.test.ts`: `mirage`, `plate`, `patch`, `ran
 | `plate_ipsc`, `plate_ipsc66`, `plate_round12`, `plate_square10`, `plate_round8`, `plate_diamond6` | 16×16 | 1 | small icons of each plate for the card strip, the course and results; drawn to relative scale |
 | `plate_bar_h`, `plate_bar_v` | 16×16 | 1 | the gauge bars' icons |
 | `patch_u1` … `patch_u10` | 18×18 | 2 | unit patches: frame 0 earned (each its own shape and colours), frame 1 grey outline (not earned) |
+| `patch_u11` | 18×18 | 2 | the Hunt's patch, a hoof track; frames as the others |
 | `range_flag` | 9×14 | 4 | a wind flag: limp, quarter, half, full out. Drawn flipped for wind from the left |
 | `range_hills_far`, `range_hills_near` | 240×40 | 1 | menu background layers |
 | `range_berm` | 240×24 | 1 | menu foreground |

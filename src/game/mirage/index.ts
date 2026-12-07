@@ -140,7 +140,7 @@ function say(w: World, s: MirageState, mood: MirageMood, n: number | undefined):
     const used = usedFor(s.used, correctionKey(grade));
     s.rows = correctionRows(q, grade, w.rifle, s.rng, used);
   } else {
-    s.rows = moodRows(mood, n, w.lesson.spec, s.rng, s.used);
+    s.rows = moodRows(mood, n, w.lesson.spec, s.rng, s.used, q?.kind === 'hunt');
   }
   s.showing = mood === 'correct' ? 'correction' : 'line';
   s.chars = lineLength(s.rows);

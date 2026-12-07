@@ -83,10 +83,11 @@ function itemsOfUnits(include: (unit: number) => boolean): number[] {
 
 /**
  * The due items of the units before the string's: what a unit string mixes in from unit 2
- * on. Empty for Cold Bore, and for the `whole` units, which ask nothing but whole shots.
+ * on. Empty for Cold Bore, for the `whole` units, which ask nothing but whole shots, and
+ * for the Hunt, which asks nothing but hunt shots.
  */
 export function reviewPool(m: Memory, spec: LessonSpec, today: number): number[] {
-  if (spec.unit <= 1 || spec.ask === 'whole') return [];
+  if (spec.unit <= 1 || spec.ask === 'whole' || spec.ask === 'hunt') return [];
   const own = spec.items;
   return itemsOfUnits((n) => n < spec.unit).filter((i) => isDue(m, i, today) && !own.includes(i));
 }
@@ -181,22 +182,40 @@ export function clearQueue(q: RequeueQueue): void {
 
 // --- Cold Bore ---
 
-function passedItems(passedUnits: readonly number[]): number[] {
-  return itemsOfUnits((n) => passedUnits.includes(n));
+/**
+ * The passed units' items, then those of `extra` that have been seen (the Hunt's, which
+ * belong to no unit: `coldBoreExtrasOf` in meta says when they may join). Ascending.
+ */
+function passedItems(
+  m: Memory,
+  passedUnits: readonly number[],
+  extra: readonly number[] = NONE,
+): number[] {
+  const items = itemsOfUnits((n) => passedUnits.includes(n));
+  if (extra.length === 0) return items;
+  for (let i = 0; i < extra.length; i++) {
+    const item = extra[i] as number;
+    if (!isNew(m, item) && !items.includes(item)) items.push(item);
+  }
+  return items.sort((a, b) => a - b);
 }
+
+const NONE: readonly number[] = [];
 
 /**
  * Cold Bore as it should run now: the due items of the passed units (unit numbers; at most
  * `reviewMax` of them, the longest overdue first), padded up to `reviewMin` with the weakest
  * of the rest. `target` is the item count; the director ends the string when each item has
- * been right once or `reviewMax` shots have been fired.
+ * been right once or `reviewMax` shots have been fired. `extra`: items outside the units
+ * that join once they have been seen.
  */
 export function coldBorePlan(
   m: Memory,
   passedUnits: readonly number[],
   today: number,
+  extra: readonly number[] = NONE,
 ): { items: number[]; target: number } {
-  const all = passedItems(passedUnits);
+  const all = passedItems(m, passedUnits, extra);
   let items = all.filter((i) => isDue(m, i, today));
   if (items.length > LESSON_TARGETS.reviewMax) {
     // More is due than one string holds: the longest overdue first, then the weakest.
@@ -227,15 +246,25 @@ export function coldBorePlan(
 }
 
 /** The Cold Bore spec for a plan: the shipped one with its pool narrowed and its length set. */
-export function coldBoreSpec(m: Memory, passedUnits: readonly number[], today: number): LessonSpec {
-  return { ...(LESSONS[REVIEW_ID] as LessonSpec), ...coldBorePlan(m, passedUnits, today) };
+export function coldBoreSpec(
+  m: Memory,
+  passedUnits: readonly number[],
+  today: number,
+  extra: readonly number[] = NONE,
+): LessonSpec {
+  return { ...(LESSONS[REVIEW_ID] as LessonSpec), ...coldBorePlan(m, passedUnits, today, extra) };
 }
 
 // --- Counts for the menus ---
 
 /** How many items of the passed units (unit numbers) are due: the course screen's badge. */
-export function dueCount(m: Memory, passedUnits: readonly number[], today: number): number {
-  return countDue(m, passedItems(passedUnits), today);
+export function dueCount(
+  m: Memory,
+  passedUnits: readonly number[],
+  today: number,
+  extra: readonly number[] = NONE,
+): number {
+  return countDue(m, passedItems(m, passedUnits, extra), today);
 }
 
 /** Items at full strength. */

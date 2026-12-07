@@ -1,5 +1,13 @@
 // Persistent save format. Pure data + validation; no I/O.
-import { LESSONS, MATCH_UNIT, REVIEW_ID, STAGE, UNITS } from '../content/course';
+import {
+  HUNT,
+  HUNT_LESSON_IDS,
+  LESSONS,
+  MATCH_UNIT,
+  REVIEW_ID,
+  STAGE,
+  UNITS,
+} from '../content/course';
 import {
   STANDARD_TARGET_SIZE,
   TARGET_SIZE_MAX,
@@ -37,11 +45,11 @@ export function nextInputStyle(style: InputStyle, dir = 1): InputStyle {
 }
 
 export interface Progress {
-  /** Ids of finished strings, in course order (Cold Bore is never listed). */
+  /** Ids of finished strings, in course order, the Hunt's after the course's (Cold Bore is never listed). */
   lessons: string[];
   /** Best hits per string id; only strings with a best above 0 are listed. */
   best: Record<string, number>;
-  /** Units whose patch is earned (1..10), ascending: a passed Qualification, or a clean Match stage for 10. */
+  /** Units whose patch is earned (1..10, and 11 for the Hunt), ascending: a passed Qualification, or a clean Match stage for 10. */
   patches: number[];
   xp: number;
 }
@@ -90,7 +98,7 @@ export interface SaveData {
   memory: Memory;
   /**
    * Length MAX_PROFILES. For an inactive profile: its per-rifle items (elevation, wind,
-   * calls), every other entry 0. All zeros for the active profile and for empty slots.
+   * calls, hunt holds), every other entry 0. All zeros for the active profile and for empty slots.
    */
   shelves: Memory[];
   progress: Progress;
@@ -111,14 +119,26 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
 
 /** Strings that can be finished, in course order (the Match last). */
 export const COURSE_LESSON_IDS: readonly string[] = UNITS.flatMap((u) => u.lessons);
-/** Strings that keep a best: the course's, then Cold Bore. */
-export const BEST_LESSON_IDS: readonly string[] = [...COURSE_LESSON_IDS, REVIEW_ID];
-/** Units with a Qualification, ascending. */
-export const TEST_UNITS: readonly number[] = UNITS.filter((u) =>
-  u.lessons.some((id) => LESSONS[id]?.kind === 'test'),
-).map((u) => u.n);
-/** Every unit that has a patch, ascending. */
-export const PATCH_UNITS: readonly number[] = UNITS.map((u) => u.n);
+/** Every string a save can list as finished: the course's, then the Hunt's. */
+export const FINISHED_LESSON_IDS: readonly string[] = [...COURSE_LESSON_IDS, ...HUNT_LESSON_IDS];
+/** Strings that keep a best: the course's, then Cold Bore, then the Hunt's. */
+export const BEST_LESSON_IDS: readonly string[] = [
+  ...COURSE_LESSON_IDS,
+  REVIEW_ID,
+  ...HUNT_LESSON_IDS,
+];
+/** Units with a Qualification, ascending: the course's, then the Hunt. */
+export const TEST_UNITS: readonly number[] = [...UNITS, HUNT]
+  .filter((u) => u.lessons.some((id) => LESSONS[id]?.kind === 'test'))
+  .map((u) => u.n);
+/** A unit's Qualification, by unit number. */
+const TEST_IDS: ReadonlyMap<number, string> = new Map(
+  [...UNITS, HUNT].flatMap((u) =>
+    u.lessons.filter((id) => LESSONS[id]?.kind === 'test').map((id) => [u.n, id] as const),
+  ),
+);
+/** Every unit that has a patch, ascending: the ten, then the Hunt. */
+export const PATCH_UNITS: readonly number[] = [...UNITS.map((u) => u.n), HUNT.n];
 /** Ids of the items that belong to the rifle profile. */
 export const PER_RIFLE_ITEMS: readonly number[] = ITEMS.filter((i) => i.perRifle).map((i) => i.id);
 
@@ -204,11 +224,11 @@ export function normalizeProgress(v: unknown): Progress {
   const p = isObj(v) ? v : {};
   const lessonsIn: unknown[] = Array.isArray(p.lessons) ? p.lessons : [];
   const patchesIn: unknown[] = Array.isArray(p.patches) ? p.patches : [];
-  const lessons = new Set(COURSE_LESSON_IDS.filter((id) => lessonsIn.includes(id)));
+  const lessons = new Set(FINISHED_LESSON_IDS.filter((id) => lessonsIn.includes(id)));
   const patches = new Set(PATCH_UNITS.filter((n) => patchesIn.includes(n)));
   // A finished Qualification is a passed one and the other way round, so unlocks can't disagree.
   for (const n of TEST_UNITS) {
-    const testId = `u${n}-test`;
+    const testId = TEST_IDS.get(n) as string;
     if (lessons.has(testId)) patches.add(n);
     else if (patches.has(n)) lessons.add(testId);
   }
@@ -222,7 +242,7 @@ export function normalizeProgress(v: unknown): Progress {
     if (n > 0) best[id] = n;
   }
   return {
-    lessons: COURSE_LESSON_IDS.filter((id) => lessons.has(id)),
+    lessons: FINISHED_LESSON_IDS.filter((id) => lessons.has(id)),
     best,
     patches: PATCH_UNITS.filter((n) => patches.has(n)),
     xp: count(p.xp, 0),

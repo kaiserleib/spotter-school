@@ -58,7 +58,7 @@ After   T27 turrets, T28 target size, T29 both inputs + elevation below zero   (
 | T27 | Turrets: dial elevation and windage instead of typing | T26 | done |
 | T28 | Target size: the player sets how big the gauge bars are | T27 | done |
 | T29 | Pad and turret together; elevation below zero | T28 | done |
-| T30 | The Hunt: range an animal, hold over, send it | T29 | todo |
+| T30 | The Hunt: range an animal, hold over, send it | T29 | done |
 | T31 | The animals: four broadside outlines | T29 | todo |
 
 ## Rules for every ticket

@@ -11,7 +11,14 @@ import { cmdAt, cmdForKeyIn, inScope, turretAt, turretLive } from '../game/pad';
 import { coldBoreSpec } from '../game/srs';
 import type { Renderer } from '../gfx/renderer';
 import { input } from '../input';
-import { activeRifle, getMemory, getSettings, passedUnits, recordLesson } from '../meta';
+import {
+  activeRifle,
+  coldBoreExtras,
+  getMemory,
+  getSettings,
+  passedUnits,
+  recordLesson,
+} from '../meta';
 import { SCOPE_VIEW } from '../content/grading';
 import { TURRET } from '../content/turret';
 import { createSpin, spinDown, spinMove, spinReset, spinTick, spinUp } from '../ui/turret';
@@ -108,7 +115,7 @@ export class GameScene implements Scene {
       // Cold Bore's pool and length come from what is due in the save today.
       spec:
         this.data.lessonId === REVIEW_ID
-          ? coldBoreSpec(memory, passedUnits(), this.today)
+          ? coldBoreSpec(memory, passedUnits(), this.today, coldBoreExtras())
           : undefined,
       memory,
       today: this.today,
@@ -176,10 +183,10 @@ export class GameScene implements Scene {
     if (w.lesson.shots > 0) recordLesson(summarize(w, false), w.memory, this.today);
   }
 
-  /** Leaves the string for the course. What was learned so far is kept. */
+  /** Leaves the string for the course (a hunt string: for the Hunt's screen). What was learned so far is kept. */
   quit(): void {
     this.abandon();
-    flow.course();
+    flow.home(this.world?.lesson.spec.id);
   }
 
   /** Starts the same string afresh. What was learned so far is kept. */

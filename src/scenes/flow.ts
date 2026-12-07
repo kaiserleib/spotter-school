@@ -7,7 +7,9 @@ import type { ResultsInput } from '../ui';
 import { BootScene } from './BootScene';
 import { CardScene } from './CardScene';
 import { CourseScene } from './CourseScene';
+import { isHuntLesson } from '../content/course';
 import { GameScene, type GameSceneData } from './GameScene';
+import { HuntScene } from './HuntScene';
 import { OnboardingScene } from './OnboardingScene';
 import { PauseOverlay } from './PauseOverlay';
 import { ResultsOverlay } from './ResultsOverlay';
@@ -42,6 +44,11 @@ export const flow = {
   title: (): void => scenes().replace(new TitleScene()),
   /** The course path: where PLAY goes and where a lesson returns to. */
   course: (): void => scenes().replace(new CourseScene()),
+  /** The Hunt's own screen: where HUNT goes and where a hunt string returns to. */
+  hunt: (): void => scenes().replace(new HuntScene()),
+  /** Where a string returns to when it is left or over: the Hunt's screen for its strings, else the course. */
+  home: (lessonId?: string): void =>
+    scenes().replace(isHuntLesson(lessonId) ? new HuntScene() : new CourseScene()),
   /** The calculator and the whole dope card, tinted by strength. */
   card: (): void => scenes().replace(new CardScene()),
   /** First launch: pick a load and a scope. */

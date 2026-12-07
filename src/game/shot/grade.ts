@@ -1,7 +1,14 @@
 // What is right, and whether what was said is. Pure: no world, no events.
 import { clockSide, windHold, type Solver } from '../../ballistics';
 import { GRADING } from '../../content/grading';
-import { plateContains, roundToClick } from '../../optics';
+import {
+  animalContains,
+  plateContains,
+  roundToClick,
+  vitalCentreX,
+  vitalCentreY,
+  vitalRadius,
+} from '../../optics';
 import type { Grade, ItemGrade, MissCause, Question, Rifle, Said, Truth } from '../../sim/types';
 
 /** Where a flown shot landed relative to the plate's centre, mils (+x right, +y up). */
@@ -23,24 +30,54 @@ export function clockValueOf(hour: number): number {
 export function truthOf(q: Question, solver: Solver, rifle: Rifle): Truth {
   const unit = rifle.scope.unit;
   const wind = q.wind;
+  const elev = solver.at(q.range).elev;
+  const hold = wind ? windHold(solver, q.range, wind.speed, wind.clock) : 0;
+  const hunt = q.kind === 'hunt';
   return {
     range: q.range,
     // `+ 0` turns a rounded -0 into 0, so truths compare cleanly.
-    elev: roundToClick(solver.at(q.range).elev, unit) + 0,
-    wind: wind ? roundToClick(windHold(solver, q.range, wind.speed, wind.clock), unit) + 0 : 0,
+    elev: roundToClick(elev, unit) + 0,
+    wind: wind ? roundToClick(hold, unit) + 0 : 0,
     reading: q.dim === 'w' ? q.plateW : q.plateH,
     clockValue: wind ? clockValueOf(wind.clock) : 0,
     clockHold: wind ? clockSide(wind.clock) : 0,
+    // A hold is laid, not clicked: the hunt's truth is the solver's own number.
+    holdX: hunt ? hold + 0 : 0,
+    holdY: hunt ? elev + 0 : 0,
   };
 }
 
-/** Whether an impact is on the question's plate. An impact exactly on the edge is a hit. */
+/** The vital zone's radius for a hunt question, mils. */
+export function vitalMils(q: Question): number {
+  return q.animal ? vitalRadius(q.animal) * q.plateH : 0;
+}
+
+/**
+ * Whether an impact `(x, y)` mils from the middle of the vital zone is on the animal at all
+ * (the vital zone included). False for a question with no animal.
+ */
+export function impactOnAnimal(q: Question, x: number, y: number): boolean {
+  if (!q.animal || q.plateH <= 0) return false;
+  // The outline is in chest units about the chest line; the impact is about the vitals.
+  const cx = x / q.plateH + vitalCentreX(q.animal, q.facing);
+  const cy = y / q.plateH + vitalCentreY(q.animal);
+  return animalContains(q.animal, q.facing, cx, cy);
+}
+
+/**
+ * Whether an impact is on the question's plate; for a hunt question, in the animal's vital
+ * zone (`x`, `y` are then from its middle). An impact exactly on the edge is a hit.
+ */
 export function impactHits(q: Question, x: number, y: number): boolean {
   // Pulled towards the centre by the float allowance, so "exactly one click off" on a
   // gauge bar doesn't turn on the last bit of a subtraction.
   const e = GRADING.eps;
   const px = x > e ? x - e : x < -e ? x + e : 0;
   const py = y > e ? y - e : y < -e ? y + e : 0;
+  if (q.kind === 'hunt') {
+    const r = vitalMils(q);
+    return px * px + py * py <= r * r;
+  }
   return plateContains(q.shape, q.plateW, q.plateH, px, py);
 }
 
@@ -58,6 +95,24 @@ function callTolerance(truth: Truth): number {
   return Math.max(GRADING.callMils, GRADING.callFrac * Math.abs(truth.wind));
 }
 
+/**
+ * What a hunt shot outside the vitals is blamed on. The impact is the hold given less the
+ * hold needed, so each axis is its own mistake: up and down is the range said wrong
+ * (`range`) or, with the range said well enough, the hold-over itself (`hold`); left and
+ * right is the wind (`wind`, or `windSide` held away from it). The axis that alone would
+ * have missed is blamed, up and down first; when neither would have, the larger.
+ */
+function huntCause(q: Question, truth: Truth, said: Said, impact: Impact | null): MissCause {
+  const rangeOk = within(said.range, truth.range, GRADING.rangeFrac * truth.range);
+  const vertical: MissCause = rangeOk ? 'hold' : 'range';
+  if (impact === null) return vertical;
+  const side = said.aimX * truth.holdX < 0;
+  const horizontal: MissCause = side ? 'windSide' : 'wind';
+  if (!impactHits(q, 0, impact.y)) return vertical;
+  if (!impactHits(q, impact.x, 0)) return horizontal;
+  return Math.abs(impact.y) >= Math.abs(impact.x) ? vertical : horizontal;
+}
+
 function itemGrades(q: Question, each: (index: number) => boolean): ItemGrade[] {
   const out: ItemGrade[] = [];
   for (let i = 0; i < q.items.length; i++) out.push({ item: q.items[i] as number, right: each(i) });
@@ -66,7 +121,7 @@ function itemGrades(q: Question, each: (index: number) => boolean): ItemGrade[] 
 
 /**
  * Grades a finished question. `impact` is where the shot landed for the kinds that fly
- * one (dope, windDope, call, whole) and null for the ones that don't (read, mill, clock).
+ * one (dope, windDope, call, whole, hunt) and null for the ones that don't (read, mill, clock).
  * `_rifle` is part of the signature for tolerances that may come to depend on the scope;
  * today every tolerance is in mils.
  */
@@ -115,6 +170,10 @@ export function gradeQuestion(
       } else cause = 'wind';
       break;
     }
+    case 'hunt':
+      // Right only in the vitals. The range said is reported, never graded by itself.
+      cause = huntCause(q, truth, said, impact);
+      break;
     case 'read': {
       const tol = truth.reading < GRADING.readSplit ? GRADING.readSmall : GRADING.readLarge;
       right = within(said.reading, truth.reading, tol);
@@ -141,6 +200,7 @@ export function gradeQuestion(
     impactX: flown && impact ? impact.x : 0,
     impactY: flown && impact ? impact.y : 0,
     hit,
+    body: !hit && impact !== null && impactOnAnimal(q, impact.x, impact.y),
     truth,
     said,
   };
@@ -156,6 +216,7 @@ export function abandonedGrade(q: Question, truth: Truth, said: Said): Grade {
     impactX: 0,
     impactY: 0,
     hit: false,
+    body: false,
     truth,
     said,
   };

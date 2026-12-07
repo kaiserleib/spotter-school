@@ -69,6 +69,8 @@ function question(kind: QuestionKind, range = 450, rangeShown = false): Question
     wind: null,
     dim: 'h',
     zoom: 1,
+    animal: null,
+    facing: 1,
   } as Question;
 }
 
@@ -86,6 +88,7 @@ function grade(w: World, right: boolean): void {
     impactX: 0,
     impactY: 0,
     hit: right,
+    body: false,
     truth: emptyTruth(),
     said: emptySaid(),
   };
@@ -162,6 +165,7 @@ describe('cardPage', () => {
       clock: 'clock',
       call: 'dope',
       whole: 'dope',
+      hunt: 'dope',
     };
     for (const kind of Object.keys(want) as QuestionKind[]) {
       ask(w, question(kind));

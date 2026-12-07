@@ -8,7 +8,8 @@ import type { GridSpriteEntry } from '../src/gfx/sprite';
 const LIST: readonly [ids: string[], w: number, h: number, frames: number][] = [
   [['plate_ipsc', 'plate_ipsc66', 'plate_round12', 'plate_square10'], 16, 16, 1],
   [['plate_round8', 'plate_diamond6', 'plate_bar_h', 'plate_bar_v'], 16, 16, 1],
-  [Array.from({ length: 10 }, (_, i) => `patch_u${i + 1}`), 18, 18, 2],
+  // Ten units and the Hunt.
+  [Array.from({ length: 11 }, (_, i) => `patch_u${i + 1}`), 18, 18, 2],
   [['range_flag'], 9, 14, 4],
   [['range_hills_far', 'range_hills_near'], 240, 40, 1],
   [['range_berm'], 240, 24, 1],
@@ -87,7 +88,7 @@ describe('art kit', () => {
 
   it('gives each patch its own earned face and a bare outline when not earned', () => {
     const faces = new Set<string>();
-    for (let u = 1; u <= 10; u++) {
+    for (let u = 1; u <= 11; u++) {
       const id = `patch_u${u}`;
       const b = grid(id).pixels;
       faces.add(b[0]!.data.join(','));
@@ -102,7 +103,7 @@ describe('art kit', () => {
       expect(colours.size, id).toBe(1);
       expect(bounds(id, 1).n).toBeLessThan(bounds(id, 0).n / 2);
     }
-    expect(faces.size).toBe(10);
+    expect(faces.size).toBe(11);
   });
 
   it('tiles the menu scenery: every column is filled to the bottom and the ends meet', () => {

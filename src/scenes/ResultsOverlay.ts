@@ -117,7 +117,7 @@ export class ResultsOverlay extends MenuScene {
     this.closing = true;
     sfx('ui_select');
     if (it.id === 'retry') this.later(() => flow.launch(d.launch));
-    else this.later(() => flow.course());
+    else this.later(() => flow.home(d.summary.lessonId));
   }
 
   protected override back(): void {

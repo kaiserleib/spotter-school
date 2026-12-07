@@ -1,6 +1,9 @@
 // Which line Mirage says. Pure: the caller brings the rng and the lists of lines used.
+import { HUNT_UNIT } from '../../content/course';
 import {
   fillLine,
+  HUNT_INTROS,
+  HUNT_LINES,
   MIRAGE_LINES,
   MIRAGE_MAX_ROWS,
   OPEN_LINES,
@@ -48,6 +51,14 @@ export function usedFor(used: UsedLines, key: string): string[] {
   return list;
 }
 
+/** The Hunt's lines for a mood, where it has its own: by the question for a shot, by the string for its end. */
+function huntGroup(mood: MirageMood, unit: number, hunt: boolean): readonly string[] | null {
+  if (hunt && mood === 'praise') return HUNT_LINES.vital;
+  if (hunt && (mood === 'coldHit' || mood === 'coldMiss')) return HUNT_LINES[mood];
+  if (unit === HUNT_UNIT && (mood === 'cease' || mood === 'pass')) return HUNT_LINES[mood];
+  return null;
+}
+
 function clip(rows: string[]): string[] {
   if (rows.length > MIRAGE_MAX_ROWS) rows.length = MIRAGE_MAX_ROWS;
   return rows;
@@ -57,6 +68,8 @@ function clip(rows: string[]): string[] {
  * The wrapped line for a mood other than `correct`. `open` is what the string is
  * (`STRING_INTROS`, by unit) and then a line for its kind, when both fit the bubble.
  * A line whose `{n}` has no number to fill it is passed over while others remain.
+ * `hunt`: the question the line is about is a hunt shot (the Hunt's own words are used
+ * where the plain ones talk about steel).
  */
 export function moodRows(
   mood: MirageMood,
@@ -64,20 +77,25 @@ export function moodRows(
   spec: Pick<LessonSpec, 'unit' | 'kind'>,
   rng: Rng,
   used: UsedLines,
+  hunt = false,
 ): string[] {
   if (mood === 'open') {
     const line = wrapLine(
       pickFresh(OPEN_LINES[spec.kind], usedFor(used, `open:${spec.kind}`), rng),
     );
-    const intro = STRING_INTROS[spec.unit];
+    const own = spec.unit === HUNT_UNIT && spec.kind in HUNT_INTROS;
+    const intro = own
+      ? HUNT_INTROS[spec.kind as keyof typeof HUNT_INTROS]
+      : STRING_INTROS[spec.unit];
     if (intro === undefined) return clip(line);
     const first = wrapLine(intro);
     return first.length + line.length <= MIRAGE_MAX_ROWS ? [...first, ...line] : clip(first);
   }
   const vars: Record<string, string> = {};
   if (n !== undefined) vars.n = String(n);
-  const group = MIRAGE_LINES[mood];
+  const group = huntGroup(mood, spec.unit, hunt) ?? MIRAGE_LINES[mood];
   const usable = group.filter((line) => fillable(line, vars));
-  const template = pickFresh(usable.length > 0 ? usable : group, usedFor(used, mood), rng);
+  const key = group === MIRAGE_LINES[mood] ? mood : `hunt:${mood}`;
+  const template = pickFresh(usable.length > 0 ? usable : group, usedFor(used, key), rng);
   return clip(wrapLine(fillLine(template, vars)));
 }

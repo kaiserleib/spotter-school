@@ -1,4 +1,4 @@
-// Unit patches: one per unit of the course, earned by its Qualification. Each has its own
+// Unit patches: one per unit of the course and one for the Hunt, earned by its Qualification. Each has its own
 // outline and colour pair so a row of them reads at a glance; frame 1 is the same outline
 // in grey, for a patch not yet earned.
 import { DUSK, GOLD, INK, PAPER, PLATE, RUST, SAGE, SAND, SKY } from '../gfx/palette';
@@ -190,6 +190,23 @@ const PATCHES: readonly PatchDef[] = [
     ..mmmmm..
     .mmm.mmm.
     .mm...mm.`,
+  },
+  // 11 THE HUNT: a track in the sand, the two halves of a cloven hoof.
+  {
+    shape: (dx, dy) => Math.abs(dy) <= 8.5 && Math.abs(dx) + Math.abs(dy) * 0.45 <= 9.4,
+    fill: SAND.dark,
+    border: SAGE,
+    ink: [DUSK.outline],
+    mark: `
+    ..m...m..
+    .mm...mm.
+    .mm...mm.
+    mmm...mmm
+    mmm...mmm
+    mmm...mmm
+    .mm...mm.
+    .........
+    .m.....m.`,
   },
 ];
 

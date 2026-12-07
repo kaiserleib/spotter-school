@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LESSON_IDS, STAGE, UNITS } from '../content/course';
+import { HUNT_LESSON_IDS, LESSON_IDS, STAGE, UNITS } from '../content/course';
 import { ITEMS, itemByKey } from '../content/items';
 import { LOADS, rifleFromLoad, type LoadPreset } from '../content/loads';
 import { RANKS, XP } from '../content/xp';
@@ -76,7 +76,8 @@ const rifle = (n: number): Rifle => rifleFromLoad(LOADS[n] as LoadPreset);
 
 describe('unlocks', () => {
   it('fresh: only the first string is open', () => {
-    expect(open(debugSave('fresh', DAY))).toEqual(['u1-open']);
+    // And the Hunt's first string, which is open from the first launch.
+    expect(open(debugSave('fresh', DAY))).toEqual(['u1-open', 'hunt-open']);
   });
 
   it('mid: units 1 to 4 and u5-open finished; u5-peek and Cold Bore open; the rest locked', () => {
@@ -95,6 +96,7 @@ describe('unlocks', () => {
     const s = debugSave('all', DAY);
     expect(open(s)).toEqual(LESSON_IDS);
     for (const l of COURSE_LESSON_IDS) expect(lessonFinished(s, l), l).toBe(true);
+    for (const l of HUNT_LESSON_IDS) expect(lessonFinished(s, l), l).toBe(true);
     expect(lessonFinished(s, 'coldbore')).toBe(false);
   });
 
@@ -104,7 +106,7 @@ describe('unlocks', () => {
     expect(r.result.unlocked).toEqual(['u1-peek']);
     expect(r.result.firstTimeDone).toBe(true);
     s = r.save;
-    expect(open(s)).toEqual(['u1-open', 'u1-peek']);
+    expect(open(s)).toEqual(['u1-open', 'u1-peek', 'hunt-open']);
 
     r = applyLesson(s, summary({ lessonId: 'u1-open' }), s.memory, DAY);
     expect(r.result.unlocked).toEqual([]);
@@ -132,7 +134,7 @@ describe('unlocks', () => {
     expect(r.result.unlocked).toEqual(['u2-open', 'coldbore']);
     s = r.save;
     expect(s.progress.patches).toEqual([1]);
-    expect(open(s)).toEqual(['u1-open', 'u1-peek', 'u1-test', 'u2-open', 'coldbore']);
+    expect(open(s)).toEqual(['u1-open', 'u1-peek', 'u1-test', 'u2-open', 'coldbore', 'hunt-open']);
 
     // Passing it again awards nothing new.
     r = applyLesson(s, summary({ lessonId: 'u1-test', shots: 15, hits: 15 }), s.memory, DAY);

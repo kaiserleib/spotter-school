@@ -3,7 +3,7 @@ import type { LessonKind, LessonSpec, QuestionKind } from '../sim/types';
 import { ITEMS, itemsOf } from './items';
 
 export interface UnitDef {
-  /** 1..10 */
+  /** 1..10; 11 for the Hunt, which is not in `UNITS`. */
   n: number;
   id: string;
   title: string;
@@ -60,6 +60,23 @@ export const UNITS: readonly UnitDef[] = SEEDS.map((s, i) => {
   };
 });
 
+/**
+ * The Hunt: a small course of its own beside the ten units (docs/design.md → "The Hunt").
+ * It has a unit number so its strings, patch and Mirage's words hang off the same model,
+ * but it is not in `UNITS`: nothing that walks the ten units ever meets it, it unlocks by
+ * its own rule (open from the first launch) and it unlocks nothing.
+ */
+export const HUNT_UNIT = 11;
+export const HUNT: UnitDef = {
+  n: HUNT_UNIT,
+  id: 'hunt',
+  title: 'THE HUNT',
+  ask: 'hunt',
+  items: itemsOf('hunt'),
+  lessons: KINDS.map((k) => `hunt-${k}`),
+};
+export const HUNT_LESSON_IDS: readonly string[] = HUNT.lessons;
+
 function specOf(u: UnitDef, id: string, kind: LessonKind): LessonSpec {
   const t = LESSON_TARGETS;
   return {
@@ -81,7 +98,8 @@ const REVIEW: LessonSpec = {
   unit: 0,
   kind: 'review',
   ask: 'byItem',
-  items: ITEMS.map((i) => i.id),
+  // The ten units' items, as before the Hunt: its items join a plan only through the save.
+  items: ITEMS.filter((i) => i.kind !== 'hunt').map((i) => i.id),
   target: LESSON_TARGETS.reviewMin,
 };
 
@@ -93,6 +111,9 @@ export const LESSONS: Readonly<Record<string, LessonSpec>> = Object.fromEntries(
     }),
   ),
   [REVIEW_ID, REVIEW] as const,
+  ...HUNT.lessons.map(
+    (id) => [id, specOf(HUNT, id, id.slice(id.indexOf('-') + 1) as LessonKind)] as const,
+  ),
 ]);
 
 export const LESSON_IDS: readonly string[] = Object.keys(LESSONS);
@@ -103,12 +124,18 @@ export function lessonById(id: string | null | undefined): LessonSpec {
   return (id ? LESSONS[id] : undefined) ?? (LESSONS[FIRST_LESSON] as LessonSpec);
 }
 
+/** The unit with this number: one of the ten, or the Hunt. */
 export function unitOf(n: number): UnitDef | undefined {
-  return UNITS[n - 1];
+  return n === HUNT_UNIT ? HUNT : UNITS[n - 1];
 }
 
-/** "u3-test" → "u3"; ids with no unit (Cold Bore) → "". */
+/** "u3-test" → "u3", "hunt-peek" → "hunt"; ids with no unit (Cold Bore) → "". */
 export function unitIdOfLesson(id: string): string {
   const spec = LESSONS[id];
-  return spec && spec.unit > 0 ? `u${spec.unit}` : '';
+  return spec && spec.unit > 0 ? (unitOf(spec.unit)?.id ?? '') : '';
+}
+
+/** One of the Hunt's three strings. */
+export function isHuntLesson(id: string | null | undefined): boolean {
+  return !!id && HUNT_LESSON_IDS.includes(id);
 }

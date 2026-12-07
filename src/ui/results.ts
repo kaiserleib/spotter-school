@@ -1,8 +1,9 @@
 // The results screen's numbers and words. Pure: a summary and what the save made of it
 // in, rows out.
-import { LESSONS, MATCH_ID, REVIEW_ID, unitOf } from '../content/course';
+import { animalById } from '../content/animals';
+import { HUNT_UNIT, LESSONS, MATCH_ID, REVIEW_ID, unitOf } from '../content/course';
 import { ITEMS } from '../content/items';
-import { MIRAGE_LINES } from '../content/mirage';
+import { HUNT_LINES, MIRAGE_LINES } from '../content/mirage';
 import { plateById } from '../content/plates';
 import { RANKS, XP } from '../content/xp';
 import type { LessonSummary } from '../game/lesson';
@@ -144,6 +145,7 @@ export function unlockName(lessonId: string): string {
   if (!spec) return lessonId.toUpperCase();
   if (spec.kind === 'peek') return 'PEEK STRING';
   if (spec.kind === 'test') return 'QUALIFICATION';
+  if (spec.unit === HUNT_UNIT) return unitOf(spec.unit)?.title ?? '';
   return `UNIT ${spec.unit}: ${unitOf(spec.unit)?.title ?? ''}`;
 }
 
@@ -175,6 +177,9 @@ export function missRow(m: Readonly<Miss>, system: UnitSystem): MissRow {
           label = plateById(it.plate).name[system];
         } else label = 'MILLING';
         break;
+      case 'hunt':
+        label = it.animal ? animalById(it.animal).name : 'HUNT';
+        break;
     }
   }
   return { icon, label, said: m.said, truth: m.truth };
@@ -182,14 +187,18 @@ export function missRow(m: Readonly<Miss>, system: UnitSystem): MissRow {
 
 /**
  * Lines Mirage can close on. A plain finished string gets his faint praise: the `pass`
- * lines are all about qualifying.
+ * lines are all about qualifying. `hunt`: a hunt string, which ends in the Hunt's own words.
  */
-export function closingLines(outcome: Outcome, coldBore: boolean | null): readonly string[] {
+export function closingLines(
+  outcome: Outcome,
+  coldBore: boolean | null,
+  hunt = false,
+): readonly string[] {
   switch (outcome) {
     case 'ceased':
-      return MIRAGE_LINES.cease;
+      return hunt ? HUNT_LINES.cease : MIRAGE_LINES.cease;
     case 'passed':
-      return MIRAGE_LINES.pass;
+      return hunt ? HUNT_LINES.pass : MIRAGE_LINES.pass;
     case 'cold':
       return coldBore === null
         ? MIRAGE_LINES.praise
@@ -209,7 +218,7 @@ export function resultsModel(d: ResultsInput, pick: (n: number) => number = () =
   const res = d.result;
   const kind = LESSONS[s.lessonId]?.kind ?? 'open';
   const outcome = outcomeOf(s, kind);
-  const lines = closingLines(outcome, s.coldBore);
+  const lines = closingLines(outcome, s.coldBore, LESSONS[s.lessonId]?.unit === HUNT_UNIT);
   const promoted = Math.max(0, Math.floor(s.promoted));
   const rank = RANKS[res.rankAfter];
   const next = RANKS[res.rankAfter + 1];
