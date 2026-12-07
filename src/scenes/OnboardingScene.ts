@@ -6,6 +6,7 @@ import {
   completeOnboarding,
   convertRifle,
   getSettings,
+  nextInputStyle,
   saveProfile,
   updateSettings,
 } from '../meta';
@@ -143,7 +144,7 @@ export class OnboardingScene extends MenuScene {
     if (id === 'input') {
       // A setting, not part of the profile: saved as it is picked, and in Settings later.
       sfx('ui_select');
-      updateSettings({ input: getSettings().input === 'turrets' ? 'pad' : 'turrets' });
+      updateSettings({ input: nextInputStyle(getSettings().input, dir) });
       return;
     }
     const f = CHOICES.find((s) => s.id === id);

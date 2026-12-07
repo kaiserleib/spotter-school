@@ -22,6 +22,8 @@ import {
   SaveFormatError,
   serializeSave,
   TEST_UNITS,
+  INPUT_STYLES,
+  nextInputStyle,
 } from './schema';
 
 const DAY = 20500;
@@ -118,6 +120,22 @@ describe('normalize', () => {
     // It survives a round trip with the rest.
     const s = normalize({ settings: { input: 'turrets', sfxVolume: 0.4 } });
     expect(normalize(JSON.parse(JSON.stringify(s))).settings).toEqual(s.settings);
+  });
+
+  it('BOTH is a third input style: kept on load, and the row steps round all three', () => {
+    expect(INPUT_STYLES).toEqual(['pad', 'turrets', 'both']);
+    expect(normalize({ settings: { input: 'both' } }).settings.input).toBe('both');
+    const s = normalize({ settings: { input: 'both', haptics: false } });
+    expect(normalize(JSON.parse(JSON.stringify(s))).settings).toEqual(s.settings);
+    for (const bad of ['BOTH', 'pad+turrets', 2]) {
+      expect(normalize({ settings: { input: bad } }).settings.input, String(bad)).toBe('pad');
+    }
+    expect(nextInputStyle('pad')).toBe('turrets');
+    expect(nextInputStyle('turrets')).toBe('both');
+    expect(nextInputStyle('both')).toBe('pad');
+    expect(nextInputStyle('pad', -1)).toBe('both');
+    expect(nextInputStyle('both', -1)).toBe('turrets');
+    expect(nextInputStyle('turrets', -1)).toBe('pad');
   });
 
   it('keeps the target size, and gives anything else (and saves from before it) the standard bar', () => {

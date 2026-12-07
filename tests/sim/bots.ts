@@ -197,6 +197,14 @@ function dialToward(w: World, step: StepKind, want: Answer): void {
   else w.input.clicks = turn;
 }
 
+/**
+ * Whether the step on show is dialed. With the number keys beside the turret (`shot.both`)
+ * a bot takes turns: it types the even questions and dials the odd ones.
+ */
+export function dialsNow(s: Shot): boolean {
+  return s.dial && (!s.both || s.count % 2 === 1);
+}
+
 /** Drags the view towards the hold; `enter` once it is laid. */
 function layToward(w: World, want: Answer): void {
   const s = w.shot;
@@ -254,7 +262,7 @@ function answerer(name: string, god: boolean, reactTicks: number, plan: Plan): B
         return;
       }
       plan(w, step, want);
-      if (s.dial) dialToward(w, step, want);
+      if (dialsNow(s)) dialToward(w, step, want);
       else if (isTyped(step)) w.input.cmd = typeToward(s, want);
       else if (step === 'windHold') layToward(w, want);
       else w.input.cmd = want.opt;
@@ -548,7 +556,7 @@ export function learnerBot(skill: BotSkill, opts: LearnerOptions = {}): LearnerB
           return;
         }
       }
-      if (s.dial) dialToward(w, step, want);
+      if (dialsNow(s)) dialToward(w, step, want);
       else if (isTyped(step)) {
         if (!opts.hurry && read > 0) {
           read--;

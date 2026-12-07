@@ -54,6 +54,11 @@ export interface World {
    */
   turrets: boolean;
   /**
+   * INPUT is BOTH: an angle step has a turret and the number keys together, and either
+   * answers it. Stronger than `turrets`. Written and read like `turrets`.
+   */
+  both: boolean;
+  /**
    * The TARGET SIZE setting: how big a gauge bar is across, mils. Written like `turrets`;
    * the lesson module reads it when it makes a question.
    */
@@ -97,6 +102,8 @@ export interface WorldOptions {
   rifle?: Rifle;
   /** Angle steps are dialed on a turret. Default false: the pad. */
   turrets?: boolean;
+  /** Angle steps have a turret and the number keys together. Default false. */
+  both?: boolean;
   /** How big a gauge bar is across, mils. Default `STANDARD_TARGET_SIZE`. */
   targetSize?: number;
 }
@@ -154,6 +161,8 @@ function createShot(): Shot {
     side: 1,
     dial: false,
     clicks: 0,
+    both: false,
+    typed: false,
     aimX: 0,
     aimY: 0,
     zoom: 1,
@@ -212,6 +221,7 @@ export function createWorld(opts: WorldOptions = {}): World {
     nextId: () => ++id,
     today: opts.today ?? 0,
     turrets: opts.turrets ?? false,
+    both: opts.both ?? false,
     targetSize: opts.targetSize ?? STANDARD_TARGET_SIZE,
     rifle,
     solver: createSolver(rifle),

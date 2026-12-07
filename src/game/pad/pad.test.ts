@@ -5,7 +5,7 @@ import { TIMING } from '../../content/timing';
 import { formatAngle, toUnit } from '../../optics';
 import type { AngleUnit, Cmd, LessonKind, Rifle, UnitSystem } from '../../sim/types';
 import { createWorld, type World } from '../../sim/world';
-import { PAD_SIDE_CMD, type PadKey } from '../../ui/pad';
+import { PAD_KEY_H, PAD_SIDE_CMD, padLayout, type PadKey } from '../../ui/pad';
 import { stageShot, type Fixture } from './fixtures';
 import {
   cmdAt,
@@ -663,6 +663,155 @@ describe('a turret in the pad\u2019s place', () => {
     expect(padPressed(w)).toBeNull();
     w.input.cmd = 'back';
     w.events.emit('entryChanged', { text: '0.0', side: 1 });
+    expect(padPressed(w)).toBe('back');
+  });
+});
+
+describe('a turret and the number keys together (INPUT set to BOTH)', () => {
+  const both = (f: Fixture, kind: LessonKind = 'test'): World =>
+    staged({ dial: true, both: true, ...f }, kind);
+
+  it('angle steps get the strip and every pad key; nothing else changes', () => {
+    for (const kind of ['dope', 'windDope', 'call'] as const) {
+      const m = padMode(both({ kind }));
+      expect(m.turret, kind).toMatchObject({
+        kind: kind === 'dope' ? 'elev' : 'wind',
+        strip: true,
+      });
+      expect(sorted(m.keys.map((k) => k.cmd)), kind).toEqual(
+        sorted(padLayout({ type: 'number' }).map((k) => k.cmd)),
+      );
+      for (const k of m.keys) expect(k.h).toBe(PAD_KEY_H);
+    }
+    // The turret alone is not the strip.
+    expect(padMode(staged({ kind: 'dope', dial: true })).turret?.strip).toBe(false);
+    // Steps a turret does not answer look exactly as they do on the pad.
+    for (const f of [
+      { kind: 'mill' },
+      { kind: 'read' },
+      { kind: 'clock' },
+      { kind: 'clock', step: 1 },
+      { kind: 'whole' },
+      { kind: 'whole', step: 1 },
+    ] as Fixture[]) {
+      const a = padMode(both(f));
+      const b = padMode(staged(f));
+      expect(a.turret, f.kind).toBeNull();
+      expect(a.keys, f.kind).toEqual(b.keys);
+      expect([...a.disabled].sort(), f.kind).toEqual([...b.disabled].sort());
+      expect(a.enterLabel).toBe(b.enterLabel);
+    }
+  });
+
+  it('elevation: the digits, the point and BACK are live; L/R and CARD are not', () => {
+    const w = both({ kind: 'dope' });
+    expect(disabled(w)).toEqual(sorted(['card', PAD_SIDE_CMD]));
+    expect(padMode(w).sideLive).toBe(false);
+    for (const d of DIGITS) expect(tap(w, d)).toBe(d);
+    expect(tap(w, 'dot')).toBe('dot');
+    expect(tap(w, 'back')).toBe('back');
+    expect(tap(w, 'enter')).toBe('enter');
+    expect(tap(w, PAD_SIDE_CMD)).toBeNull();
+    expect(disabled(both({ kind: 'dope' }, 'peek'))).toEqual([PAD_SIDE_CMD]);
+  });
+
+  it('a hold: the L/R key is the side key, and flips whichever side is picked', () => {
+    const w = both({ kind: 'windDope', side: 1 });
+    expect(padMode(w).sideLive).toBe(true);
+    expect(disabled(w)).toEqual(['card']);
+    expect(tap(w, PAD_SIDE_CMD)).toBe('left');
+    w.shot.side = -1;
+    expect(tap(w, PAD_SIDE_CMD)).toBe('right');
+  });
+
+  it('the drum is swiped across the whole width, and a touch on it is no key', () => {
+    const w = both({ kind: 'dope' });
+    const d = padMode(w).turret!.drum;
+    expect(d.w).toBe(238);
+    for (const x of [d.x + 2, d.x + d.w / 2, d.x + d.w - 2]) {
+      expect(turretAt(w, x, d.y + d.h / 2)).toBe(true);
+      expect(cmdAt(w, x, d.y + d.h / 2)).toBeNull();
+    }
+    expect(turretLive(w)).toBe(true);
+    const seven = key(w, 'd7');
+    expect(turretAt(w, seven.x + 5, seven.y + 5)).toBe(false);
+  });
+
+  it('keyboard: digits, the point and Backspace type; L and R are the side on a hold only', () => {
+    const e = both({ kind: 'dope' });
+    expect(cmdForKeyIn(e, 'Digit5')).toBe('d5');
+    expect(cmdForKeyIn(e, 'Numpad0')).toBe('d0');
+    expect(cmdForKeyIn(e, 'Period')).toBe('dot');
+    expect(cmdForKeyIn(e, 'Backspace')).toBe('back');
+    expect(cmdForKeyIn(e, 'Enter')).toBe('enter');
+    expect(cmdForKeyIn(e, 'KeyL')).toBeNull();
+    expect(cmdForKeyIn(e, 'KeyR')).toBeNull();
+    const h = both({ kind: 'windDope' });
+    expect(cmdForKeyIn(h, 'KeyL')).toBe('left');
+    expect(cmdForKeyIn(h, 'KeyR')).toBe('right');
+  });
+
+  it('the entry line: a caret while empty or typed, none on a number that was dialed', () => {
+    const w = both({ kind: 'dope' });
+    expect(padEntry(w)).toMatchObject({ label: 'ELEVATION', value: '', caret: true, typing: true });
+    w.shot.entry = '4.7';
+    w.shot.clicks = 47;
+    expect(padEntry(w)).toMatchObject({ value: '4.7', caret: false });
+    w.shot.entry = '5';
+    w.shot.clicks = 50;
+    w.shot.typed = true;
+    expect(padEntry(w)).toMatchObject({ value: '5', caret: true });
+  });
+
+  it('a hold shows the side the key shows, even at zero', () => {
+    const w = both({ kind: 'windDope', side: -1 });
+    expect(padEntry(w)).toMatchObject({ label: 'HOLD', value: '', prefix: 'L' });
+    w.shot.entry = '1.3';
+    w.shot.clicks = -13;
+    expect(padEntry(w)).toMatchObject({ value: '1.3', prefix: 'L' });
+    w.shot.side = 1;
+    w.shot.clicks = 13;
+    expect(padEntry(w).prefix).toBe('R');
+  });
+
+  it('stays on show, dimmed and dead, through the flight and the feedback', () => {
+    const w = both({
+      kind: 'dope',
+      phase: 'flight',
+      clicks: 47,
+      entry: '4.7',
+      said: { elev: 4.7 },
+    });
+    const m = padMode(w);
+    expect(m.turret?.strip).toBe(true);
+    expect(m.live.size).toBe(0);
+    expect(turretLive(w)).toBe(false);
+    expect(padEntry(w).caret).toBe(false);
+    const wrong = both({ kind: 'dope', phase: 'feedback', cause: 'elev', phaseT: PAST });
+    expect([...padMode(wrong).live]).toEqual(['enter']);
+    expect(tap(wrong, 'enter')).toBe('next');
+  });
+
+  it('a key is seen pressed; a swipe presses nothing', () => {
+    const w = both({ kind: 'windDope' });
+    w.input.cmd = 'd5';
+    w.events.emit('entryChanged', { text: '5', side: 1 });
+    expect(padPressed(w)).toBe('d5');
+    w.time += 1;
+    w.input.cmd = null;
+    w.events.emit('entryChanged', { text: '5.3', side: 1 });
+    expect(padPressed(w)).toBeNull();
+    // A digit over a dialed number is a shorter entry, and still the digit's press.
+    w.input.cmd = 'd2';
+    w.events.emit('entryChanged', { text: '2', side: 1 });
+    expect(padPressed(w)).toBe('d2');
+    w.time += 1;
+    w.input.cmd = 'left';
+    w.events.emit('entryChanged', { text: '2', side: -1 });
+    expect(padPressed(w)).toBe(PAD_SIDE_CMD);
+    w.time += 1;
+    w.input.cmd = 'back';
+    w.events.emit('entryChanged', { text: '', side: -1 });
     expect(padPressed(w)).toBe('back');
   });
 });

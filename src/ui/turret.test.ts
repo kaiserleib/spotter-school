@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { TURRET } from '../content/turret';
-import { PAD_KEY_H, padKeyAt, padLayout, type PadKey } from './pad';
+import { PAD_KEY_H, PAD_SIDE_CMD, padKeyAt, padLayout, type PadKey } from './pad';
 import {
+  bothLayout,
   createSpin,
   spinDown,
   spinMove,
   spinReset,
   spinTick,
   spinUp,
+  stripColumn,
   turretColumn,
   turretDrumAt,
   turretLayout,
@@ -302,5 +304,100 @@ describe('what is engraved', () => {
 
   it('turns smoothly: half a click moves the scale half as far', () => {
     expect(turretColumn(40, 40.5)).toBe(89 - PX / 2);
+  });
+});
+
+describe('bothLayout: the drum as a strip over a compact number pad', () => {
+  const b = bothLayout();
+  const pad = padLayout({ type: 'number' });
+
+  it('has every key the pad has, and no nudges', () => {
+    const cmds = (keys: PadKey[]): string[] => keys.map((k) => k.cmd).sort();
+    expect(cmds(b.keys)).toEqual(cmds(pad));
+    expect(b.keys.some((k) => k.kind === 'nudge')).toBe(false);
+    expect(byCmd(b.keys, PAD_SIDE_CMD).label).toBe('L/R');
+    expect(byCmd(b.keys, 'back').label).toBe('BACK');
+    expect(byCmd(b.keys, 'enter').kind).toBe('enter');
+  });
+
+  it('the drum is one key tall across the whole pad', () => {
+    expect(b.drum).toEqual({ x: 1, y: 278, w: 238, h: PAD_KEY_H });
+  });
+
+  it('every key is as tall as a pad key and at least 38 px wide; ENTER is three keys wide', () => {
+    for (const k of b.keys) {
+      expect(k.h, k.cmd).toBe(PAD_KEY_H);
+      expect(k.w, k.cmd).toBeGreaterThanOrEqual(38);
+    }
+    expect(byCmd(b.keys, 'enter').w).toBe(118);
+  });
+
+  it('fits the pad’s 122 px with nothing overlapping, at 240×400 with no bands', () => {
+    const rects = [b.drum, ...b.keys];
+    for (const r of rects) {
+      expect(r.x).toBeGreaterThanOrEqual(1);
+      expect(r.x + r.w).toBeLessThanOrEqual(239);
+      expect(r.y).toBeGreaterThanOrEqual(278);
+      expect(r.y + r.h).toBeLessThanOrEqual(400);
+    }
+    for (let i = 0; i < rects.length; i++) {
+      for (let j = i + 1; j < rects.length; j++) {
+        const a = rects[i]!;
+        const c = rects[j]!;
+        const apart = a.x + a.w <= c.x || c.x + c.w <= a.x || a.y + a.h <= c.y || c.y + c.h <= a.y;
+        expect(apart, `${i} and ${j}`).toBe(true);
+      }
+    }
+  });
+
+  it('the digits keep the pad’s order, with ENTER at the bottom right', () => {
+    const at = (cmd: string): [number, number] => [byCmd(b.keys, cmd).x, byCmd(b.keys, cmd).y];
+    expect(at('d7')[1]).toBe(at('d8')[1]);
+    expect(at('d7')[0]).toBeLessThan(at('d8')[0]);
+    expect(at('d4')[1]).toBeGreaterThan(at('d7')[1]);
+    expect(at('d1')[1]).toBeGreaterThan(at('d4')[1]);
+    const enter = byCmd(b.keys, 'enter');
+    expect(enter.x + enter.w).toBe(239);
+    expect(enter.y + enter.h).toBe(400);
+  });
+
+  it('hit-testing: every key answers to its centre, and the drum to its whole width', () => {
+    for (const k of b.keys) {
+      const cx = k.x + k.w / 2;
+      const cy = k.y + k.h / 2;
+      expect(padKeyAt(b.keys, cx, cy)?.cmd).toBe(k.cmd);
+      expect(turretDrumAt(b.drum, cx, cy), k.cmd).toBe(false);
+    }
+    for (let x = 1; x < 239; x += 2) {
+      expect(turretDrumAt(b.drum, x, 292), `x ${x}`).toBe(true);
+    }
+    for (let x = 0; x < 240; x += 3) {
+      for (let y = 276; y < 400; y += 3) {
+        const key = padKeyAt(b.keys, x, y);
+        if (turretDrumAt(b.drum, x, y)) expect(key).toBeNull();
+        // No dead strips between them either.
+        else if (x >= 1 && x < 239 && y >= 278) expect(key, `${x},${y}`).not.toBeNull();
+      }
+    }
+  });
+
+  it('moves with `top`', () => {
+    const moved = bothLayout(100);
+    expect(moved.drum.y).toBe(100);
+    expect(byCmd(moved.keys, 'd7').y).toBe(131);
+    expect(byCmd(moved.keys, 'enter').y).toBe(100 + 93);
+  });
+
+  it('the strip’s scale: the index at its middle, a click pxPerClick wide, closing up to the edges', () => {
+    expect(stripColumn(40, 40)).toBe(119);
+    expect(stripColumn(41, 40) - stripColumn(40, 40)).toBe(PX);
+    expect(stripColumn(40, 40) - stripColumn(39, 40)).toBe(PX);
+    expect(stripColumn(41, 0) - stripColumn(40, 0)).toBeLessThan(PX);
+    expect(stripColumn(90, 0)).toBe(-1);
+    expect(stripColumn(-90, 0)).toBe(-1);
+    for (let k = -43; k <= 43; k++) {
+      expect(stripColumn(k, 0)).toBeGreaterThanOrEqual(3);
+      expect(stripColumn(k, 0)).toBeLessThanOrEqual(235);
+    }
   });
 });

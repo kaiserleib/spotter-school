@@ -6,8 +6,10 @@ import { DUSK } from '../../src/gfx/palette';
 import type { AngleUnit, Cmd } from '../../src/sim/types';
 import { drawEntryLine, drawPad, ENTRY_LINE_H, type PadState } from '../../src/ui/pad';
 import {
+  bothLayout,
   createSpin,
   drawTurret,
+  drawTurretStrip,
   spinDown,
   spinMove,
   spinTick,
@@ -38,6 +40,9 @@ const TOP = ENTRY_Y + ENTRY_LINE_H + 4;
 const H = TOP + 4 * 31;
 const NONE: ReadonlySet<Cmd> = new Set();
 const ALL: ReadonlySet<Cmd> = new Set<Cmd>(['back', 'card', 'zoom', 'left', 'right', 'enter']);
+const DIGITS: readonly Cmd[] = ['d0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9', 'dot'];
+const ALL_BOTH: ReadonlySet<Cmd> = new Set<Cmd>([...ALL, ...DIGITS]);
+const NO_SIDE: ReadonlySet<Cmd> = new Set<Cmd>(['left']);
 
 const maxOf = (kind: TurretKind, unit: AngleUnit): number =>
   Math.round((kind === 'elev' ? TURRET.elevMax : TURRET.windMax)[unit] / CLICK[unit]);
@@ -142,6 +147,103 @@ registerGallerySection('Turrets', (root, g) => {
       view.max = max;
       view.dimmed = card.dimmed ?? false;
       drawTurret(v.r, t0.drum, view);
+    }
+  });
+});
+
+// INPUT set to BOTH: the drum as a strip over a compact number pad (`bothLayout`).
+registerGallerySection('Turret and number keys together', (root, g) => {
+  const t0 = bothLayout(TOP);
+  const cards: (Card & { typed?: string })[] = [
+    { name: 'Elevation, mil: swipe the strip', kind: 'elev', unit: 'mil', at: () => 0, live: true },
+    { name: 'Elevation, mil: 4.7 typed', kind: 'elev', unit: 'mil', at: () => 47, typed: '4.7' },
+    { name: 'Elevation, mil: dialed to its stop', kind: 'elev', unit: 'mil', at: () => 300 },
+    { name: 'Windage, mil: L 1.3 dialed', kind: 'wind', unit: 'mil', at: () => -13 },
+    {
+      name: 'Windage, mil: mid-spin through zero',
+      kind: 'wind',
+      unit: 'mil',
+      at: (t) => 34 * Math.sin(t * 1.1),
+    },
+    { name: 'Elevation, MOA: at 13.25', kind: 'elev', unit: 'moa', at: () => 53 },
+    {
+      name: 'Windage, MOA: mid-spin through zero',
+      kind: 'wind',
+      unit: 'moa',
+      at: (t) => 30 * Math.sin(t * 0.8),
+    },
+    { name: 'Windage, MOA: R 12.50', kind: 'wind', unit: 'moa', at: () => 50, typed: '12.5' },
+    {
+      name: 'In flight: dimmed, nothing live',
+      kind: 'wind',
+      unit: 'mil',
+      at: () => 8,
+      dimmed: true,
+    },
+  ];
+
+  const grid = el('div', { class: 'grid' });
+  const views = cards.map((card) => {
+    const c = pixelCanvas(240, H, Math.min(g.zoom, 2), DUSK.dark);
+    const v = { card, c, r: new CanvasRenderer(c.ctx), clicks: 0, pos: 0, spin: createSpin() };
+    if (card.live) {
+      const x = (e: PointerEvent): number => {
+        const b = c.canvas.getBoundingClientRect();
+        return ((e.clientX - b.left) / b.width) * 240;
+      };
+      const y = (e: PointerEvent): number => {
+        const b = c.canvas.getBoundingClientRect();
+        return ((e.clientY - b.top) / b.height) * H;
+      };
+      c.canvas.style.touchAction = 'none';
+      c.canvas.addEventListener('pointerdown', (e) => {
+        if (!turretDrumAt(t0.drum, x(e), y(e))) return;
+        c.canvas.setPointerCapture(e.pointerId);
+        spinDown(v.spin, x(e));
+      });
+      c.canvas.addEventListener('pointermove', (e) => spinMove(v.spin, x(e)));
+      c.canvas.addEventListener('pointerup', () => spinUp(v.spin));
+      c.canvas.addEventListener('pointercancel', () => spinUp(v.spin));
+    }
+    grid.append(el('div', { class: 'card' }, el('h3', { text: card.name }), c.canvas));
+    return v;
+  });
+  root.append(grid);
+
+  const view: TurretView = { kind: 'elev', unit: 'mil', pos: 0, min: 0, max: 0, dimmed: false };
+  const pad: PadState = { pressed: null, disabled: NONE, side: 0, enterLabel: 'ENTER' };
+  g.animate((dt, t) => {
+    for (const v of views) {
+      const { card } = v;
+      const max = maxOf(card.kind, card.unit);
+      const min = card.kind === 'elev' ? 0 : -max;
+      if (card.live) {
+        v.clicks = Math.max(min, Math.min(max, v.clicks + spinTick(v.spin)));
+        v.pos += (v.clicks - v.pos) * (1 - Math.exp(-dt * 40));
+      } else {
+        v.pos = card.at(t);
+        v.clicks = Math.round(v.pos);
+      }
+      v.c.ctx.fillStyle = DUSK.dark;
+      v.c.ctx.fillRect(0, 0, 240, H);
+      const dialed = (Math.abs(v.clicks) * CLICK[card.unit]).toFixed(card.unit === 'mil' ? 1 : 2);
+      const wind = card.kind === 'wind';
+      drawEntryLine(v.r, ENTRY_Y, wind ? 'HOLD' : 'ELEVATION', card.typed ?? dialed, {
+        prefix: wind ? (v.clicks < 0 ? 'L' : 'R') : '',
+        suffix: card.unit === 'mil' ? 'MIL' : 'MOA',
+        caret: card.typed !== undefined,
+        t,
+      });
+      pad.disabled = card.dimmed ? ALL_BOTH : wind ? NONE : NO_SIDE;
+      pad.side = wind && !card.dimmed ? (v.clicks < 0 ? -1 : 1) : 0;
+      drawPad(v.r, t0.keys, pad);
+      view.kind = card.kind;
+      view.unit = card.unit;
+      view.pos = v.pos;
+      view.min = min;
+      view.max = max;
+      view.dimmed = card.dimmed ?? false;
+      drawTurretStrip(v.r, t0.drum, view);
     }
   });
 });

@@ -1,7 +1,7 @@
 import { stepTargetSize, targetSizeLabel } from '../content/grading';
 import { RUST } from '../gfx/palette';
 import type { Renderer } from '../gfx/renderer';
-import { activeRifle, getSettings, resetSave, updateSettings } from '../meta';
+import { activeRifle, getSettings, nextInputStyle, resetSave, updateSettings } from '../meta';
 import { openExternal, platform } from '../platform';
 import {
   BANDS_PAPER,
@@ -32,7 +32,7 @@ import { flow } from './flow';
 
 const ROW = 26;
 /** How angles are answered in a string, as the INPUT row says it. */
-export const INPUT_NAMES = { pad: 'PAD', turrets: 'TURRETS' } as const;
+export const INPUT_NAMES = { pad: 'PAD', turrets: 'TURRETS', both: 'BOTH' } as const;
 
 export interface SettingsData {
   /** Opened from a string's pause menu: RESET PROGRESS is not offered there. */
@@ -112,7 +112,7 @@ export class SettingsOverlay extends MenuScene {
     const def = sliderDef(it.id);
     if (def) this.setSlider(def, stepSetting(def, getSettings()[def.key], dx));
     else if (it.id === 'targetSize') this.stepTarget(dx, false);
-    else this.toggle(it.id);
+    else this.toggle(it.id, dx);
   }
 
   protected override drag(it: MenuItem, x: number, _first: boolean): void {
@@ -138,7 +138,7 @@ export class SettingsOverlay extends MenuScene {
     sfx('ui_select');
   }
 
-  private toggle(id: string): void {
+  private toggle(id: string, dir = 1): void {
     if (id === 'targetSize') {
       // A tap steps through the sizes and comes round to the smallest again.
       this.stepTarget(1, true);
@@ -146,7 +146,7 @@ export class SettingsOverlay extends MenuScene {
     }
     if (id === 'input') {
       // Read by the string when it asks its next step: a question on screen keeps its keys.
-      updateSettings({ input: getSettings().input === 'turrets' ? 'pad' : 'turrets' });
+      updateSettings({ input: nextInputStyle(getSettings().input, dir) });
       sfx('ui_select');
       return;
     }

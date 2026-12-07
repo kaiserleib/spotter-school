@@ -34,6 +34,8 @@ const CMD_QUEUE = 16;
 
 /** The INPUT setting (or `?turrets`): angles are dialed, not typed. */
 const turretsOn = (): boolean => flags.turrets || getSettings().input === 'turrets';
+/** INPUT is BOTH (or `?both`): a turret and the number keys together. */
+const bothOn = (): boolean => flags.both || getSettings().input === 'both';
 
 const NUDGES: Readonly<Record<string, readonly [number, number]>> = {
   ArrowLeft: [-1, 0],
@@ -112,6 +114,7 @@ export class GameScene implements Scene {
       today: this.today,
       rifle: activeRifle(),
       turrets: turretsOn(),
+      both: bothOn(),
       targetSize: getSettings().targetSize,
     });
     const w = this.game.world;
@@ -291,6 +294,7 @@ export class GameScene implements Scene {
     inp.dragY = this.dragY;
     // The setting can change under a pause: the shot reads it when it asks the next step.
     game.world.turrets = turretsOn();
+    game.world.both = bothOn();
     // So can this one: the next gauge bar asked is the size it says.
     game.world.targetSize = getSettings().targetSize;
     // A drum left spinning does not carry into the next question.

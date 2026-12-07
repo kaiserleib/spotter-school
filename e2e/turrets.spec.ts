@@ -184,6 +184,8 @@ test('TURRETS picked in onboarding: a MOA wind dialed left, a flick, and back to
   await waitForScene(page, 'PauseOverlay');
   await tapItem(page, 'PauseOverlay', 'settings');
   await waitForScene(page, 'SettingsOverlay');
+  // TURRETS, BOTH, PAD: two taps round.
+  await tapItem(page, 'SettingsOverlay', 'input');
   await tapItem(page, 'SettingsOverlay', 'input');
   await tapItem(page, 'SettingsOverlay', 'done');
   await waitForScene(page, 'PauseOverlay');

@@ -179,6 +179,70 @@ describe('the same strings, dialed on the turrets', () => {
   });
 });
 
+describe('the same strings, with a turret and the number keys together', () => {
+  // INPUT set to BOTH. The bots take turns: even questions typed, odd ones dialed.
+  const STRINGS = ['u1-test', 'u2-open', 'u7-peek', 'u8-test', 'u9-open'];
+
+  for (const unit of UNITS) {
+    it(`${unit}: typed and dialed by turns, cleared with no misses`, () => {
+      const rifle = rifleOf(
+        unit === 'mil' ? 0 : 1,
+        unit,
+        'ffp',
+        unit === 'mil' ? 'imperial' : 'metric',
+      );
+      for (const id of STRINGS) {
+        // How each question's angle got in: by key, by click, or both.
+        const keyed = new Set<number>();
+        const clicked = new Set<number>();
+        const run = play(`both:${id}`, id, {
+          rifle,
+          both: true,
+          onTick: (w) => {
+            const s = w.shot;
+            if (!s.both || s.phase !== 'ask') return;
+            if (s.typed) keyed.add(s.count);
+            else if (s.entry !== '') clicked.add(s.count);
+          },
+        });
+        expectClean(run, LESSONS[id] as LessonSpec, `${unit} ${id}`);
+        if (id === 'u9-open') {
+          // A whole shot has no angle step: nothing is on a turret.
+          expect(keyed.size + clicked.size).toBe(0);
+        } else {
+          expect(keyed.size, `${id} typed`).toBeGreaterThan(0);
+          expect(clicked.size, `${id} dialed`).toBeGreaterThan(0);
+          for (const n of keyed) expect(n % 2, `${id} question ${n} typed`).toBe(0);
+          for (const n of clicked) expect(n % 2, `${id} question ${n} dialed`).toBe(1);
+        }
+        // The same string on the pad asks the same questions and ends with the same score.
+        const typed = play(`both:${id}`, id, { rifle });
+        const asks = (r: SimRun): string[] =>
+          r.events.filter((e) => e.type === 'questionAsked').map((e) => e.data);
+        expect(asks(run), id).toEqual(asks(typed));
+        expect(run.stats, id).toEqual(typed.stats);
+        expect(run.memory, id).toEqual(typed.memory);
+      }
+    });
+  }
+
+  it('is as repeatable as typing', () => {
+    const a = play('both-det', 'u8-test', { both: true });
+    expect(play('both-det', 'u8-test', { both: true }).hash).toBe(a.hash);
+    expect(play('both-det', 'u8-test').hash).not.toBe(a.hash);
+    expect(play('both-det', 'u8-test', { turrets: true }).hash).not.toBe(a.hash);
+  });
+
+  it('a learner and a player who is always wrong can work it too', () => {
+    const wrong = play('both-wrong', 'u7-test', { both: true }, wrongBot());
+    expect(wrong.result.outcome).toBe('death');
+    expect(wrong.stats.hits).toBe(0);
+    const learner = play('both-learn', 'u1-peek', { both: true }, learnerBot(SKILLS.expert));
+    expect(learner.result.outcome).toBe('victory');
+    expect(learner.stats.hits).toBeGreaterThan(6);
+  });
+});
+
 describe('the TARGET SIZE setting', () => {
   // A bigger target makes the gauge bars bigger and changes nothing else about a string.
   const STRINGS = ['u1-peek', 'u7-peek', 'u8-open', 'u4-open', 'u9-open'];
