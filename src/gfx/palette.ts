@@ -114,6 +114,10 @@ export const PAPER = ramp5('#403828', '#a09070', '#e8dcc0', '#f8f0d8', '#fffff0'
 export const SHELL = ramp5('#202810', '#405020', '#708838', '#a0b860', '#d0e098');
 /** Panels and menu backgrounds: the desert before sunrise. */
 export const DUSK = ramp5('#180c10', '#30181c', '#583028', '#885040', '#c08868');
+/** Warm hide: the animals of the Hunt. Manes, legs and antlers at the dark end, summer coats above. */
+export const HIDE = ramp5('#281408', '#583018', '#885028', '#a87040', '#c89860');
+/** Pale buff: an elk's body, rump patches, throats and bellies, up to the white of a pronghorn. */
+export const BUFF = ramp5('#403020', '#786048', '#a88868', '#d8c8a8', '#f8f0e0');
 
 /** Text on paper, reticle lines. */
 export const INK = snes('#181410');
@@ -199,5 +203,7 @@ export const RAMPS: Readonly<Record<string, Ramp>> = {
   PAPER,
   SHELL,
   DUSK,
+  HIDE,
+  BUFF,
   MISC: { OUTLINE, WHITE, BLACK, INK, SHADE },
 };
