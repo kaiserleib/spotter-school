@@ -1,5 +1,15 @@
 // Reading and advancing a save. Pure: a save in, a value or a new save out.
-import { LESSON_IDS, LESSONS, MATCH_UNIT, REVIEW_ID, STAGE, UNITS } from '../content/course';
+import {
+  HUNT,
+  HUNT_LESSON_IDS,
+  HUNT_UNIT,
+  LESSON_IDS,
+  LESSONS,
+  MATCH_UNIT,
+  REVIEW_ID,
+  STAGE,
+  UNITS,
+} from '../content/course';
 import { MAX_PROFILES } from '../content/loads';
 import { rankIndex, XP } from '../content/xp';
 import type { LessonSummary } from '../game/lesson';
@@ -23,11 +33,24 @@ export function lessonUnlocked(save: Readonly<SaveData>, lessonId: string): bool
   const p = save.progress;
   if (lessonId === REVIEW_ID) return p.patches.includes(1);
   const spec = LESSONS[lessonId];
-  const unit = spec ? UNITS[spec.unit - 1] : undefined;
+  // The Hunt stands beside the course: its first string is open from the first launch.
+  const hunt = spec?.unit === HUNT_UNIT;
+  const unit = hunt ? HUNT : spec ? UNITS[spec.unit - 1] : undefined;
   if (!unit) return false;
-  if (unit.n > 1 && !p.patches.includes(unit.n - 1)) return false;
+  if (!hunt && unit.n > 1 && !p.patches.includes(unit.n - 1)) return false;
   const i = unit.lessons.indexOf(lessonId);
   return i === 0 || p.lessons.includes(unit.lessons[i - 1] as string);
+}
+
+const NO_ITEMS: readonly number[] = [];
+
+/**
+ * The items Cold Bore may draw besides the passed units': the Hunt's, once a hunt string
+ * has been finished (the scheduler then takes only the ones already seen).
+ */
+export function coldBoreExtrasOf(save: Readonly<SaveData>): readonly number[] {
+  const done = save.progress.lessons;
+  return HUNT_LESSON_IDS.some((id) => done.includes(id)) ? HUNT.items : NO_ITEMS;
 }
 
 /** A string has been finished at least once. Cold Bore never is. */
@@ -64,7 +87,7 @@ export interface LessonResult {
   /** Indexes into `RANKS`. */
   rankBefore: number;
   rankAfter: number;
-  /** The unit id (`u3`) whose patch this string earned, or null. */
+  /** The unit (`u3`; `u11` is the Hunt) whose patch this string earned, or null. */
   patch: string | null;
   /** The streak as it stands today, after this string. */
   streak: number;

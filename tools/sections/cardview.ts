@@ -30,6 +30,8 @@ function question(kind: QuestionKind, range: number, rangeShown: boolean): Quest
     wind: null,
     dim: 'h',
     zoom: 1,
+    animal: null,
+    facing: 1,
   };
 }
 
@@ -133,6 +135,7 @@ registerGallerySection('Card strip', (root, g) => {
       impactX: 0,
       impactY: 0,
       hit: false,
+      body: false,
       truth: w.shot.truth,
       said: w.shot.said,
     };

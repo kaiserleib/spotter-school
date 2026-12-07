@@ -2,10 +2,11 @@
 // app never calls these: there the question maker makes questions and the shot module
 // alone writes `world.shot`.
 import { windHold } from '../../ballistics';
+import { animalById, type AnimalId } from '../../content/animals';
 import { GRADING } from '../../content/grading';
 import { plateById } from '../../content/plates';
 import { CLICK } from '../../content/reticles';
-import { roundToClick, subtend, toMils } from '../../optics';
+import { roundToClick, subtend, toMils, vitalRadius } from '../../optics';
 import type { PlateId, Question, QuestionKind, StepKind, WindCall } from '../../sim/types';
 import type { World } from '../../sim/world';
 
@@ -17,6 +18,9 @@ export interface FixtureOpts {
   wind?: WindCall;
   dim?: 'h' | 'w';
   zoom?: 1 | 2;
+  /** For a hunt: default the elk, facing right. */
+  animal?: AnimalId;
+  facing?: -1 | 1;
 }
 
 const STEPS: Readonly<Record<QuestionKind, StepKind[]>> = {
@@ -27,6 +31,7 @@ const STEPS: Readonly<Record<QuestionKind, StepKind[]>> = {
   clock: ['clockValue', 'clockHold'],
   call: ['windTyped'],
   whole: ['range', 'windHold'],
+  hunt: ['range', 'hold'],
 };
 
 /** A question of `kind` for the world's rifle, sized as the design sizes it. */
@@ -49,6 +54,8 @@ export function fixtureQuestion(w: World, o: FixtureOpts): Question {
     wind: o.wind ?? null,
     dim: o.dim ?? 'h',
     zoom: o.zoom ?? 1,
+    animal: null,
+    facing: 1,
   };
   if (gauge) {
     // The bar is the tolerance: a click each way, or the call's window.
@@ -57,6 +64,16 @@ export function fixtureQuestion(w: World, o: FixtureOpts): Question {
     const call = 2 * Math.max(GRADING.callMils, GRADING.callFrac * Math.abs(hold));
     q.plateW = o.kind === 'dope' ? GRADING.barLong : o.kind === 'call' ? call : clicks;
     q.plateH = o.kind === 'dope' ? clicks : GRADING.barLong;
+  } else if (o.kind === 'hunt') {
+    // The chest is the thing of known size; the vital zone is what has to be hit.
+    const a = animalById(o.animal ?? 'elk');
+    q.animal = a.id;
+    q.facing = o.facing ?? 1;
+    q.shape = 'round';
+    q.sizeH = a.chest[sys];
+    q.sizeW = a.vital[sys];
+    q.plateH = subtend(q.sizeH, o.range, sys);
+    q.plateW = 2 * vitalRadius(a.id) * q.plateH;
   } else {
     const p = plateById(o.plate ?? 'round12');
     q.plate = p.id;
@@ -90,4 +107,8 @@ export function fixtureShot(w: World, q: Question): void {
     ? roundToClick(windHold(w.solver, q.range, q.wind.speed, q.wind.clock), unit)
     : 0;
   sh.truth.reading = q.dim === 'h' ? q.plateH : q.plateW;
+  // A hunt shot is held, not dialed: the hold is the solver's own, unrounded.
+  sh.truth.holdY = q.kind === 'hunt' ? at.elev : 0;
+  sh.truth.holdX =
+    q.kind === 'hunt' && q.wind ? windHold(w.solver, q.range, q.wind.speed, q.wind.clock) : 0;
 }

@@ -1,5 +1,5 @@
 # T30 — The Hunt: range an animal by its chest, hold over, send it
-Status: todo
+Status: done
 Wave: after 5 (a feature added to the shipped app) · Depends on: T29 · Blocks: —  · Runs beside T31 (the animals' art)
 
 ## Goal
@@ -65,18 +65,18 @@ An animal is described in **chest units**: 1 = its chest depth, origin at the mi
 Unit tests beside each thing changed (question maker: every item makes a fair, deterministic question for each example load; grading: vital / body / miss, hold-under inside the zero, wind only, range only; items: appended, ids of the first 84 unchanged; schema: old save pads; lesson: unlock order, strikes, credit rules; Mirage: every new template). The sim playthroughs in 22. The e2e in 23.
 
 ## Acceptance criteria
-- [ ] HUNT is on the title from the first launch and opens the Hunt screen; `hunt-open` is playable at once
-- [ ] An animal is drawn broadside at the right angular size: its chest line subtends exactly `sizeH` at `range` (tested through the layout, not by eye)
-- [ ] Range typed, then a 2-D hold, then the shot flown from the zero with the true drop and drift; right only in the vitals
-- [ ] A hit on the animal outside the vitals is a miss with its own words; a miss off the animal is dust
-- [ ] No blood, wound, fall or carcass anywhere
-- [ ] Hunt items are appended; the first 84 ids and keys are byte-for-byte what they were; an old save loads
-- [ ] A player who never opens the Hunt gets the same course, hashes and stats as before
-- [ ] The three strings unlock in order, the patch is awarded, streak and XP count
-- [ ] Bots clear the hunt for all four loads, both units, both planes, both systems, zeros 100 and 200
-- [ ] Looked at in headless Chromium at 390×844 @3, 375×667 @2 and 320×568 @2, and the screenshots described in Notes
-- [ ] Sound and thumb feel: say plainly what was not verified
-- [ ] format, build, test, lint, e2e pass; committed on branch `T30`
+- [x] HUNT is on the title from the first launch and opens the Hunt screen; `hunt-open` is playable at once
+- [x] An animal is drawn broadside at the right angular size: its chest line subtends exactly `sizeH` at `range` (tested through the layout, not by eye)
+- [x] Range typed, then a 2-D hold, then the shot flown from the zero with the true drop and drift; right only in the vitals
+- [x] A hit on the animal outside the vitals is a miss with its own words; a miss off the animal is dust
+- [x] No blood, wound, fall or carcass anywhere
+- [x] Hunt items are appended; the first 84 ids and keys are byte-for-byte what they were; an old save loads
+- [x] A player who never opens the Hunt gets the same course, hashes and stats as before
+- [x] The three strings unlock in order, the patch is awarded, streak and XP count
+- [x] Bots clear the hunt for all four loads, both units, both planes, both systems, zeros 100 and 200
+- [x] Looked at in headless Chromium at 390×844 @3, 375×667 @2 and 320×568 @2, and the screenshots described in Notes
+- [x] Sound and thumb feel: say plainly what was not verified
+- [x] format, build, test, lint, e2e pass; committed on branch `T30`
 
 ## Out of scope
 The animals' real outlines and colours (T31). Quartering or moving animals, uphill and downhill shots, dialing instead of holding, a hunting backdrop (the animal stands on the desert range for now), more species, any purchase or paywall, store listing text and age rating (the owner's, at stage 7).
@@ -85,7 +85,70 @@ The animals' real outlines and colours (T31). Quartering or moving animals, uphi
 `src/sim/types.ts` (`QuestionKind`, `StepKind`, `Question`, `Truth`, `Said`, `Grade`, `MissCause`, `MirageMood` if needed), `src/sim/world.ts` if needed, the dev hooks. All additive.
 
 ## Contract changes
-*(Filled in by the implementer.)*
+All additive; nothing existing changed shape or value.
+
+- `src/sim/types.ts`: `QuestionKind` + `'hunt'`; `StepKind` + `'hold'`; `MissCause` + `'hold'`; `ItemKind` + `'hunt'`; `Question.animal: AnimalId | null` and `Question.facing: -1 | 1` (null and 1 on every other kind); `Truth.holdX`, `Truth.holdY` (0 on every other kind); `Said.aimX`, `Said.aimY`; `Grade.body`.
+- For a hunt question the scene's origin (`shot.aimX/aimY` = 0, and the impact's 0) is the **middle of the vital zone**; `plateH` is the chest's subtension and `plateW` the vital zone's diameter; `plate` is null. `shot.dialed` stays 0.
+- `src/content/items.ts`: 11 `hunt:<animal>:<band>` items appended (ids 84–94); `COURSE_ITEM_COUNT` (84), `HUNT_BANDS`, `HUNT_MIN_SPAN`, `ItemDef.animal`. `ITEM_COUNT` is now 95; a save's four memory arrays (and each shelf's) are padded with zeros on load.
+- `src/content/course.ts`: `HUNT` (a `UnitDef` with `n` = `HUNT_UNIT` = 11, **not** in `UNITS`), `HUNT_LESSON_IDS`, `isHuntLesson`, `unitOf(n)`; `LESSONS` / `LESSON_IDS` gain `hunt-open`, `hunt-peek`, `hunt-test` at the end. `src/meta`: `COURSE_LESSON_IDS` is still the course's own; `FINISHED_LESSON_IDS`, `PATCH_UNITS` include the Hunt; `coldBoreExtrasOf(save)` / `coldBoreExtras()`.
+- `src/content/hunt.ts` (`HUNT_RULES`), `src/content/mirage.ts` (`HUNT_INTROS`, `HUNT_LINES`, `HUNT_CORRECTIONS`, `CORRECTIONS.hold`).
+- `game/shot`: `impactOnAnimal`, `vitalMils` exported; `impactHits` and `truthOf` know a hunt question. `game/drill`: `huntQuestion`, `huntRanges`, `isFairHunt`, `fairHuntItems`, `huntZoom`, `huntHoldLimit`. `game/srs`: `coldBorePlan`, `coldBoreSpec`, `dueCount` take an optional fourth argument `extra`. `game/scopeview`: `SceneLayout.animal`, `chestX`, `chestY`, `chestPx`; `animalExtent`, `vitalsLook`, `chestBracketShown`; `FixtureOpts.animal` / `facing`.
+- Events: none new. Sfx id `thump`. Sprite `patch_u11`. `LessonResult.patch` can be `'u11'`.
+- Dev hooks: `__game.hunt()`, `__scene.flow.hunt()`, `__scene.flow.home(lessonId)`; scene name `'HuntScene'`. `e2e/helpers.ts`: `huntProbe`, `ShotProbe.truth.holdX/holdY`, `ShotProbe.grade.body`, `answerStep` answers a `hold`.
+- Bots (`tests/sim/bots.ts`): every bot lays a `hold`; `wrongBot` says the range 30% long and holds nothing over.
 
 ## Notes
-*(Filled in by the implementer.)*
+### What was built
+The Hunt as specified: HUNT beside PLAY on the title, a Hunt screen (three strings, the patch, the four animals to scale), the `hunt` question (range typed, a 2-D hold, the shot flown from the zero with the solver's unrounded come-up and wind hold), grading by the vital zone with a body hit as a miss of its own, Mirage's prompts and corrections, the pad's hold step, the animal in the scope with a chest bracket and a faint ring in card-open strings, the `thump`, patch 11, Cold Bore taking hunt items once a hunt string is finished, the gallery's `Hunt` section, and the tests and e2e.
+
+### Judgment calls
+1. **The Hunt is unit 11 in the data and not one of `UNITS`.** Its strings live in `LESSONS` so the director, the save and the results screen treat them like any string, while everything that walks the ten units (the course screen, unlock chain, the Match's pool, balance sims) never sees it.
+2. **The scene's origin for a hunt shot is the middle of the vital zone**, not the chest. Impact = aim − hold, and "right" is a circle about 0, so grading needed no second geometry. The chest line is placed from the shape's own `vitalX/vitalY`.
+3. **The reticle starts near the middle of the chest line** (plus the usual small random offset), so the player never opens already on the vitals and the chest is where the eye goes to range it.
+4. **What is blamed**: up-and-down first. `range` when the range typed was outside the 5% milling tolerance, else the new cause `hold`; then `wind` / `windSide`; when neither axis alone misses, the larger. A body hit is told by the body lines whatever its cause.
+5. **The range is reported, never graded alone**: wrong range, right hold, in the vitals is a right answer (the ticket says right only in the vitals; it follows).
+6. **`thump` for any strike on the animal**, vitals or body, late by the travel time of sound. A clean miss is `dirt`. No sparks, no dust on the body, and the hit mark is the plate's small dark dot with a light rim so it reads on the brown placeholder.
+7. **Fairness has an upper bound I added: the chest must read at most 4.5 mils** (`HUNT_RULES.maxChestMils`). Without it an elk at 100–150 yards was 5–7 mils tall, more than the reticle's marks reach and nearly the whole glass at low power. An elk is now asked from 155 yards out; the other three from 100. The other rules: chest at least 0.5 mil; the hold-over at most 4.5 mils (laid at low power with half a mil to spare); a 4% range error held perfectly still lands in the vitals. Every example load, in yards and metres, zeroed at 100 and 200, has ranges for all 11 items.
+8. **A rifle that cannot be asked an item** (a band with no fair range) is asked at the nearest fair range to the band, and the item is left out of the hunt strings' pool while others are left.
+9. **Winds**: one question in four has none; otherwise the two lower call strengths from any hour worth something, eased until the hold-off is at most half the aim limit at the starting power.
+10. **Starting power**: high when the chest reads under 1.3 mils and the hold fits there, else low.
+11. **PLAY and HUNT share the title's first row** as two gold buttons of the same size; the four rust buttons moved nowhere. `e2e/menus.spec.ts` lists the title's items exactly, so its list gained `hunt` and a leg to the Hunt screen and back: the one edit to an existing e2e spec.
+12. **The Hunt screen's note** ("TYPICAL ADULTS. REAL ANIMALS VARY.") sits between the card and the animals' window; at the foot it ran over the backdrop's rocks and could not be read.
+13. **The card strip on the range step shows the course's milling formula page**, plates and all: the formula is the thing wanted, and a hunt-only page would have been a new card layout. The animal's chest size is in Mirage's prompt and on the Hunt screen.
+14. **Marks on the animal are drawn in white (`PAPER.hot` / `PAPER.light`)**: the miss line and label, the chest bracket, the ring. Orange on the placeholder's rust could not be read. T31's colours may want this looked at again.
+15. **Cold Bore**: hunt items join through an optional `extra` list, only once a hunt string is finished and only those met. Cold Bore still opens with unit 1's patch; the Hunt does not open it. A cold-bore first shot that is a hunt shot gets the Hunt's own two lines.
+16. **Results**: a hunt miss is listed under the animal's name; a hunt Qualification closes with the Hunt's lines; CONTINUE and QUIT go back to the Hunt screen (`flow.home`), not the course.
+17. **Two existing tests used patch `11` as "a patch that does not exist"** (schema and juice); they now use 12. No other existing test changed its meaning.
+18. **`wrongBot`** in a hunt says the range 30% long and holds off as far to the wrong side as the view goes with no hold-over; it always misses, which is what the cease-fire test needs.
+19. **Nothing in a test depends on the placeholder outline's coordinates**: body and clean-miss points are found by probing `animalContains` through `impactOnAnimal`, and layouts are checked against `vitalCentreX/Y`, `vitalRadius` and `ANIMAL_SHAPES[id].groundY`. `src/content/animalShapes.ts`, `src/gfx/animals.ts`, `src/gfx/palette.ts` and `tools/sections/animals.ts` were not edited.
+
+### The proof for a player who never opens the Hunt
+Before any change, runs of the existing strings were recorded (`tests/fixtures/pre-hunt-runs.json`: hashes, scores and stats per seed, lesson and bot), with a save (`save-pre-hunt.json`) and the 84 item keys (`item-keys-pre-hunt.json`). `tests/sim/prehunt.test.ts` replays them against the present code and holds them equal: every string of the course for the perfect, the wrong and the learning bot, Cold Bore from a part-way save, the turrets, and eight days of a student (strings chosen, progress, streak, stats, memory). `src/meta/schema.test.ts` loads the old save and checks it is padded with zeros and otherwise what was written; `src/content/items.test.ts` checks the first 84 ids and keys against the recorded list.
+
+### Looked at (headless Chromium, `?mute`, screenshots read)
+At 390×844 @3, 375×667 @2 and 320×568 @2, `save=mid`:
+- **Title**: PLAY and HUNT side by side in gold under the streak row, the four rust buttons under them; nothing clipped.
+- **Hunt screen**: the card with the grey patch outline, OPEN in gold with the focus arrow, PEEK and QUAL dimmed with padlocks; the note; four animals in a two-by-two window, the elk plainly the biggest, each with its name and `CHEST nn IN`; BACK. With `save=all` the patch is in colour and all three strings are open.
+- **`hunt-open`, range step**: `BULL ELK. CHEST 25 IN. HOW FAR?` in the strip, the elk broadside on open sand under the hills with no berm or post, a white bracket on the chest line, a faint ring, the flag standing clear, the card showing the milling formula, the pad with `.` and L/R dimmed.
+- **Hold step**: `9 MPH FROM 7. HOLD OVER. SEND.`, the card on the dope rows, every digit dimmed, zoom live, SEND in orange; the entry line reads `HOLD AND SEND`.
+- **A vital hit**: the ring drawn plainly with a small dark dot at its middle, `HOLD OVER 0.9 MIL` on the entry line. The animal unchanged.
+- **A body hit** (elk, 215 yd, 1.2 mil low): the dot on the animal below the ring, `LOW 1.2`, MISS, "HIT, AND WRONG. LOW OF THE VITALS BY 1.2.", the entry line showing the range said and the true one.
+- **A clean miss** (mule deer, 4 mils high): the line from the ring up to the impact and `HIGH 4.0` in white, "YOU RANGED IT. THEN HIGH BY 4.0. HOLD 1.0 MIL.", `HOLD OVER 5.0 1.0`, two strike pips lit in the Qualification.
+- **The gallery's Hunt section** at 1300 wide: all thirteen cards draw (ask range open and shut, high power facing left, MOA, hold, in flight, vital hits, body hit, clean miss, held on the chest).
+- No blood, wound, fall or carcass in any of them: after every shot the animal is the same drawing in the same place.
+
+At 320×568 the MISS stamp sits over the animal's legs when the animal is low in the glass; it clears as it always does.
+
+### Not verified
+- **Sound**: `thump` was written by ear from its numbers only. Nobody heard it, nor that it reads as "not steel" on a phone speaker, nor its delay at long range.
+- **A thumb**: the 2-D drag to a hold of four mils and more at low power, whether the half-mil of room is enough, and whether starting on the chest line feels right. Playwright's touch drags are exact; a thumb is not.
+- **Haptics** on a hunt shot (unchanged code paths, not felt).
+- **The real outlines (T31)**: everything here was looked at with the placeholder shapes. The white marks, the flag's clearance and the Hunt screen's headroom for antlers were sized for them from the brief, not seen.
+- **Balance**: no learner-bot balance table was run for the Hunt; the learner bot plays it (determinism test) but its pass rate was not tuned or measured.
+- **Metric and MOA on screen**: covered by unit and sim tests and the gallery's MOA cards, not by a string screenshot in metres.
+- Store screenshots and ad clips do not show the Hunt.
+
+### Follow-ups
+- A hunt page for the card strip (the animal's chest in place of the plates).
+- Once T31 lands, look again at call 14 and at the Hunt screen's window.
+- A balance pass for the Hunt's bands and the 4.5 mil hold limit with real players.

@@ -3,6 +3,7 @@
 // scope"). Nothing here allocates per frame.
 import { SCOPE_VIEW } from '../../content/grading';
 import { TAU } from '../../engine/math';
+import { drawAnimal, type AnimalLook } from '../../gfx/animals';
 import { hiBegin, hiEnd, hiScale, punchCircle } from '../../gfx/hires';
 import { ALERT, DUSK, INK, OKAY, PAPER, PLATE, RUST, SAGE, SAND, SKY } from '../../gfx/palette';
 import type { Renderer, TextOpts } from '../../gfx/renderer';
@@ -200,6 +201,78 @@ function drawPlate(
   if (swing !== 0) ctx.restore();
 }
 
+const animalLook: AnimalLook = { chestPx: 1, facing: 1, u: 1, vitals: 'none' };
+
+/**
+ * The vital ring: faint before the shot in a card-open string, drawn plainly once the shot
+ * has landed, and not at all otherwise (it is the thing a hunt string teaches).
+ */
+export function vitalsLook(w: World, s: ViewState): AnimalLook['vitals'] {
+  if (s.landed && w.shot.phase === 'feedback') return 'shown';
+  return w.lesson.spec.kind === 'open' ? 'faint' : 'none';
+}
+
+/** The chest line is bracketed while a card-open string asks for the range. */
+export function chestBracketShown(w: World): boolean {
+  const sh = w.shot;
+  const q = sh.q;
+  return (
+    q !== null &&
+    q.kind === 'hunt' &&
+    w.lesson.spec.kind === 'open' &&
+    sh.phase === 'ask' &&
+    q.steps[sh.step] === 'range'
+  );
+}
+
+/**
+ * The animal, standing as it stood whatever happened: after the shot it gets the vital
+ * ring and, where it was struck, the same small dark mark a plate gets. Nothing else.
+ */
+function drawQuarry(
+  ctx: CanvasRenderingContext2D,
+  w: World,
+  q: Question,
+  s: ViewState,
+  l: SceneLayout,
+  u: number,
+): void {
+  if (!q.animal) return;
+  animalLook.chestPx = l.chestPx;
+  animalLook.facing = q.facing;
+  animalLook.u = u;
+  animalLook.vitals = vitalsLook(w, s);
+  drawAnimal(ctx, q.animal, l.chestX, l.chestY, animalLook);
+  if (chestBracketShown(w)) {
+    // Withers to brisket, on the line itself: this is what is read against the reticle.
+    const tick = Math.max(0.07 * l.px, 2 * u);
+    const top = l.chestY - l.chestPx / 2;
+    ctx.strokeStyle = PAPER.hot;
+    ctx.lineWidth = Math.max(0.02 * l.px, u);
+    ctx.beginPath();
+    ctx.moveTo(l.chestX, top);
+    ctx.lineTo(l.chestX, top + l.chestPx);
+    ctx.moveTo(l.chestX - tick, top);
+    ctx.lineTo(l.chestX + tick, top);
+    ctx.moveTo(l.chestX - tick, top + l.chestPx);
+    ctx.lineTo(l.chestX + tick, top + l.chestPx);
+    ctx.stroke();
+  }
+  if (s.landed && (s.hit || s.body)) {
+    const dot = Math.max(0.045 * l.px, 1.25 * u);
+    const x = l.plateX + s.impactX * l.px;
+    const y = l.plateY - s.impactY * l.px;
+    ctx.fillStyle = PAPER.light;
+    ctx.beginPath();
+    ctx.arc(x, y, dot + u, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(x, y, dot, 0, TAU);
+    ctx.fill();
+  }
+}
+
 /** Sky to plate: everything that pans with the aim. Drawn again in each shimmer band. */
 function drawRange(
   ctx: CanvasRenderingContext2D,
@@ -235,6 +308,15 @@ function drawRange(
     ctx.fillRect(x, y, len, thick);
   }
 
+  const q = w.shot.q;
+  if (l.animal) {
+    // Open ground: no berm and no post. The animal stands on the sand.
+    if (!q) return;
+    if (q.wind) drawFlag(ctx, w, q.wind, l, u);
+    drawQuarry(ctx, w, q, s, l, u);
+    return;
+  }
+
   // The berm, behind the plate.
   ctx.beginPath();
   ctx.moveTo(l.plateX - l.bermFootHalf, l.groundY - 0.1 * px);
@@ -244,7 +326,6 @@ function drawRange(
   ctx.closePath();
   ctx.fill();
 
-  const q = w.shot.q;
   if (!q) return;
   if (q.wind) drawFlag(ctx, w, q.wind, l, u);
   drawPlate(ctx, q, s, l, u, sinceHit);
@@ -351,7 +432,8 @@ function drawMiss(
   const ix = l.plateX + s.impactX * px;
   const iy = l.plateY - s.impactY * px;
   const t = (w.time - s.landedAt) / SCENE.dustTime;
-  if (t >= 0 && t < 1) {
+  // A shot that struck the animal throws no dust: its mark is on the animal.
+  if (t >= 0 && t < 1 && !s.body) {
     // It can only be thrown up from something: the berm, or the sand out to the horizon.
     const dy = Math.max(iy, surfaceY(l, ix));
     const rad = (0.1 + 0.16 * t) * px;
@@ -367,7 +449,8 @@ function drawMiss(
     ctx.globalAlpha = 1;
   }
   if (w.shot.phase !== 'feedback') return;
-  ctx.strokeStyle = ALERT.base;
+  // On and around an animal the miss is marked in the paper's white: nothing red is drawn there.
+  ctx.strokeStyle = l.animal ? PAPER.hot : ALERT.base;
   ctx.lineWidth = Math.max(0.025 * px, u);
   ctx.beginPath();
   ctx.moveTo(l.plateX, l.plateY);
@@ -456,7 +539,7 @@ function drawLabels(w: World, r: Renderer, s: ViewState, l: SceneLayout): void {
   if (s.landed && !s.hit) {
     keepInside(l.plateX + s.impactX * l.px, l.plateY - s.impactY * l.px, 16);
     const steep = Math.abs(anchor.y - l.plateY) > Math.abs(anchor.x - l.plateX);
-    label.color = ALERT.base;
+    label.color = l.animal ? PAPER.hot : ALERT.base;
     if (steep) {
       // High or low: beside the impact, clear of the vertical hair.
       keepInside(anchor.x + 7, anchor.y - SMALL_H / 2, 34);

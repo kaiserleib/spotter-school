@@ -1,6 +1,7 @@
 // Content tables: every tunable the systems read. One file per feature, exported here.
 export * from './course';
 export * from './grading';
+export * from './hunt';
 export * from './items';
 export * from './loads';
 export * from './mirage';

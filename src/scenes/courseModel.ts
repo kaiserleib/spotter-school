@@ -2,7 +2,13 @@
 // starts, and how the keyboard moves through it. Pure: no drawing, no store.
 import { LESSONS, MATCH_ID, REVIEW_ID, UNITS } from '../content/course';
 import { dueCount } from '../game/srs';
-import { COURSE_LESSON_IDS, lessonFinished, lessonUnlocked, type SaveData } from '../meta';
+import {
+  coldBoreExtrasOf,
+  COURSE_LESSON_IDS,
+  lessonFinished,
+  lessonUnlocked,
+  type SaveData,
+} from '../meta';
 
 export type StringState = 'locked' | 'open' | 'done';
 
@@ -61,7 +67,7 @@ export function courseCards(save: Readonly<SaveData>, today: number): CourseCard
       y,
       h: REVIEW_H,
       patch: false,
-      due: dueCount(save.memory, save.progress.patches, today),
+      due: dueCount(save.memory, save.progress.patches, today, coldBoreExtrasOf(save)),
       buttons: [
         { id: REVIEW_ID, label: 'COLD BORE', state: 'open', x: 30, y: 8, w: CARD_W - 41, h: BTN_H },
       ],

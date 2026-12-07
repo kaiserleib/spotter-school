@@ -3,6 +3,7 @@
 import { hashSeed } from '../../engine/rng';
 import { measure as textWidth } from '../../gfx/font';
 import { formatElev } from '../../optics';
+import { impactOnAnimal } from '../shot';
 import type { World } from '../../sim/world';
 import {
   bracketDim,
@@ -29,6 +30,8 @@ export interface ViewState {
   landed: boolean;
   landedAt: number;
   hit: boolean;
+  /** A hunt shot that struck the animal outside the vital zone: a miss with no dust. */
+  body: boolean;
   missText: string;
   /** The measuring bracket of a no-shot question. */
   bracket: 'h' | 'w' | null;
@@ -58,6 +61,7 @@ export function viewState(w: World): ViewState {
       landed: false,
       landedAt: 0,
       hit: false,
+      body: false,
       missText: '',
       bracket: null,
       bracketRight: false,
@@ -99,6 +103,12 @@ export function fire(w: World, s: ViewState, at: number): void {
   s.fired = true;
   s.firedAt = at;
   s.landed = false;
+  if (q !== null && q.kind === 'hunt') {
+    // Held over with nothing dialed: the aim, less the hold the shot needed.
+    s.impactX = sh.aimX - sh.truth.holdX;
+    s.impactY = sh.aimY - sh.truth.holdY;
+    return;
+  }
   s.impactX = (held ? sh.aimX : typed) - sh.truth.wind;
   s.impactY = (held ? sh.aimY : 0) + sh.dialed - sh.truth.elev;
 }
@@ -111,6 +121,7 @@ export function land(w: World, s: ViewState, hit: boolean, x: number, y: number,
   s.landed = true;
   s.landedAt = at;
   s.hit = hit;
+  s.body = !hit && w.shot.q !== null && impactOnAnimal(w.shot.q, x, y);
   s.impactX = x;
   s.impactY = y;
   s.missText = hit ? '' : missLabel(x, y, w.rifle.scope.unit);

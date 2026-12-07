@@ -11,6 +11,7 @@ import {
   getSave,
   lessonFinished,
   lessonUnlocked,
+  coldBoreExtras,
   passedUnits,
   recordLesson,
   useMemorySave,
@@ -81,7 +82,10 @@ export function chooseLesson(
   coldToday: boolean,
 ): { lessonId: string; spec?: LessonSpec } {
   if (!coldToday && lessonUnlocked(save, REVIEW_ID)) {
-    return { lessonId: REVIEW_ID, spec: coldBoreSpec(getMemory(), passedUnits(), today) };
+    return {
+      lessonId: REVIEW_ID,
+      spec: coldBoreSpec(getMemory(), passedUnits(), today, coldBoreExtras()),
+    };
   }
   const next = COURSE_LESSON_IDS.find(
     (id) => id !== MATCH_ID && lessonUnlocked(save, id) && !lessonFinished(save, id),

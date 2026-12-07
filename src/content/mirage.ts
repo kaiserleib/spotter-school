@@ -147,6 +147,8 @@ export const CORRECTION_VARS: Readonly<Record<MissCause, readonly string[]>> = {
   clockValue: ['said', 'was', 'from'],
   clockHold: ['said', 'was', 'from'],
   time: [],
+  // The Hunt: the hold-over that was laid and the one the range wanted, and the impact.
+  hold: ['said', 'was', 'off', 'dir'],
 };
 
 export const CORRECTIONS: Readonly<Record<MissCause, readonly string[]>> = {
@@ -194,6 +196,78 @@ export const CORRECTIONS: Readonly<Record<MissCause, readonly string[]>> = {
     'PAR TIME. THE STAGE IS OVER.',
     'OUT OF TIME. THE REST ARE MISSES.',
     "TIME. I WAIT. THE CLOCK DOESN'T.",
+  ],
+  // The Hunt: ranged well enough, held too high or too low.
+  hold: [
+    'RANGE WAS GOOD. HELD {said}, NEEDED {was}.',
+    '{dir}, {off}. YOU HELD {said}. IT WANTED {was}.',
+    'RIGHT RANGE, WRONG HOLD. {was}, NOT {said}.',
+    'YOU RANGED IT. THEN {dir} BY {off}. HOLD {was}.',
+  ],
+};
+
+// --- The Hunt (docs/design.md → "The Hunt") ---
+// The same voice. He talks about the shot: where it went and why. Never about the animal
+// beyond where it stood, and never about dying.
+
+/** What a hunt string is, by its kind, in place of `STRING_INTROS`. One bubble row each. */
+export const HUNT_INTROS: Readonly<Record<'open' | 'peek' | 'test', string>> = {
+  open: 'THE HUNT. RANGE BY THE CHEST.',
+  peek: 'THE HUNT. HOLD OVER, NO DIALS.',
+  test: 'THE HUNT. VITALS OR NOTHING.',
+};
+
+/**
+ * What he says in the Hunt where a line of `MIRAGE_LINES` would talk about steel.
+ * `vital`: now and then after a shot in the vital zone (`praise`). `body`: a hit on the
+ * animal outside it, which he treats as worse than a clean miss; `{dir}` and `{off}` are
+ * the impact from the middle of the vital zone. `cease` and `pass` end a hunt
+ * Qualification. `coldHit` and `coldMiss`: a hunt shot that was the day's cold bore.
+ */
+export const HUNT_LINES: Readonly<
+  Record<'vital' | 'body' | 'cease' | 'pass' | 'coldHit' | 'coldMiss', readonly string[]>
+> = {
+  vital: [
+    'VITALS. THE ONLY KIND THAT COUNTS.',
+    'IN THE VITALS. THAT IS THE SHOT.',
+    'VITALS. RANGED IT, HELD IT.',
+    'CLEAN. THAT ONE YOU TAKE.',
+    'VITALS. I HAVE NOTHING TO ADD.',
+  ],
+  body: [
+    'ON THE ANIMAL, NOT THE VITALS. {dir}, {off}.',
+    "{dir}, {off}. THAT'S THE SHOT YOU DON'T TAKE.",
+    'HIT, AND WRONG. {dir} OF THE VITALS BY {off}.',
+    'A CLEAN MISS IS BETTER. {dir}, {off}.',
+  ],
+  cease: ["CEASE FIRE. THREE YOU DON'T TAKE.", 'CEASE FIRE. UNLOAD. WE WALK OUT.'],
+  pass: ['QUALIFIED. RANGE IT, HOLD IT, EVERY TIME.', 'PASSED. TAKE THE PATCH. KEEP THE HABIT.'],
+  coldHit: ['COLD BORE, IN THE VITALS.', 'FIRST ROUND, VITALS. WRITE IT DOWN.'],
+  coldMiss: ['COLD BORE, NOT THE VITALS.', 'COLD MISS. OUT HERE THAT IS THE ONE.'],
+};
+
+/**
+ * Corrections for a hunt shot, where the plain ones would talk about a plate or a dial.
+ * `range`: the range was said wrong, so the hold was for another distance (`{said}`,
+ * `{was}` are ranges; `{dir}`, `{off}` the impact). `wind`: the hold-off was wrong
+ * (`{said}`, `{was}` are holds with their side). `calm`: there was no wind and the shot was
+ * held off anyway. A hold-over that was wrong is `CORRECTIONS.hold`; a hold-off to the
+ * wrong side is `CORRECTIONS.windSide`.
+ */
+export const HUNT_CORRECTIONS: Readonly<Record<'range' | 'wind' | 'calm', readonly string[]>> = {
+  range: [
+    'YOU SAID {said}. IT WAS {was}. {dir}, {off}.',
+    '{was}, NOT {said}. SO IT WENT {dir}, {off}.',
+    'IT STOOD AT {was}. YOU SAID {said}. {dir}.',
+  ],
+  wind: [
+    '{dir}, {off}. HELD {said} FOR WIND. NEEDED {was}.',
+    'THE WIND TOOK IT {dir}, {off}. HOLD {was}.',
+    'ELEVATION WAS FINE. WIND: {was}, NOT {said}.',
+  ],
+  calm: [
+    'NO WIND. YOU HELD {said} ANYWAY. {dir}, {off}.',
+    'THERE WAS NO WIND. {dir} BY {off}. HOLD CENTER.',
   ],
 };
 

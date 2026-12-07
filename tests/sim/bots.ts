@@ -144,7 +144,11 @@ const truePlan: Plan = (w, step, out) => {
     out.side = t.wind < 0 ? -1 : 1;
   } else if (step === 'clockValue') out.opt = OPTS[t.clockValue] ?? 'opt0';
   else if (step === 'clockHold') out.opt = t.clockHold < 0 ? 'opt0' : 'opt1';
-  else {
+  else if (step === 'hold') {
+    // The Hunt: on the vital zone, held over for the true range and off for the wind.
+    out.aimX = t.holdX;
+    out.aimY = t.holdY;
+  } else {
     out.aimX = t.wind;
     out.aimY = 0;
   }
@@ -165,8 +169,10 @@ const wrongPlan: Plan = (w, step, out) => {
   } else if (step === 'clockValue') out.opt = OPTS[(t.clockValue + 1) % OPTS.length] ?? 'opt0';
   else if (step === 'clockHold') out.opt = t.clockHold < 0 ? 'opt1' : 'opt0';
   else {
-    // As far to the wrong side as the view goes: off any plate the course shows.
-    out.aimX = t.wind < 0 ? aimLimit(s) : -aimLimit(s);
+    // As far to the wrong side as the view goes: off any plate the course shows, and out
+    // of any animal's vital zone (with no hold-over at all).
+    const hold = step === 'hold' ? t.holdX : t.wind;
+    out.aimX = hold < 0 ? aimLimit(s) : -aimLimit(s);
     out.aimY = 0;
   }
 };
@@ -215,7 +221,7 @@ export function dialsNow(s: Shot): boolean {
 function layToward(w: World, want: Answer): void {
   const s = w.shot;
   // A hold wider than high power can reach needs the low power's field.
-  if (s.zoom === 2 && Math.abs(want.aimX) > aimLimit(s)) {
+  if (s.zoom === 2 && Math.max(Math.abs(want.aimX), Math.abs(want.aimY)) > aimLimit(s)) {
     w.input.cmd = 'zoom';
     return;
   }
@@ -270,7 +276,7 @@ function answerer(name: string, god: boolean, reactTicks: number, plan: Plan): B
       plan(w, step, want);
       if (dialsNow(s)) dialToward(w, step, want);
       else if (isTyped(step)) w.input.cmd = typeToward(s, want);
-      else if (step === 'windHold') layToward(w, want);
+      else if (step === 'windHold' || step === 'hold') layToward(w, want);
       else w.input.cmd = want.opt;
     },
   };
@@ -312,16 +318,30 @@ export const LEARNER = {
    * least this, by the item's kind. A dope or wind row is read straight off; milling and
    * calls still need the arithmetic done; the card does not read the reticle for anyone.
    */
-  cardHelp: { elev: 0.98, wind: 0.98, clock: 0.98, mill: 0.9, call: 0.85, read: 0 } as Readonly<
-    Record<ItemKind, number>
-  >,
+  cardHelp: {
+    elev: 0.98,
+    wind: 0.98,
+    clock: 0.98,
+    mill: 0.9,
+    call: 0.85,
+    read: 0,
+    // The formula and the come-ups are on the card; the hold still has to be laid.
+    hunt: 0.85,
+  } as Readonly<Record<ItemKind, number>>,
   /**
    * What it walks in knowing, as a share of `skill.prior`: reading a reticle, milling and
    * the clock are skills a shooter may bring; a new rifle's numbers are not.
    */
-  priorShare: { elev: 0.3, wind: 0.2, call: 0.5, clock: 1, read: 1, mill: 1 } as Readonly<
-    Record<ItemKind, number>
-  >,
+  priorShare: {
+    elev: 0.3,
+    wind: 0.2,
+    call: 0.5,
+    clock: 1,
+    read: 1,
+    mill: 1,
+    // Ranging is a skill brought along; the rifle's hold-overs are not.
+    hunt: 0.5,
+  } as Readonly<Record<ItemKind, number>>,
   /** In a peek string it opens the card when it is less sure than this. */
   peekBelow: 0.6,
   /** An exposure teaches `skill.learn` times this: read off the card, recalled, or corrected. */
@@ -334,9 +354,15 @@ export const LEARNER = {
    * each; the clock is four values mirrored round the dial; drift grows almost evenly with
    * range, so one wind row hints at the next; a come-up is mostly its own number.
    */
-  share: { elev: 0.1, wind: 0.25, clock: 0.3, read: 0.3, mill: 0.3, call: 0.15 } as Readonly<
-    Record<ItemKind, number>
-  >,
+  share: {
+    elev: 0.1,
+    wind: 0.25,
+    clock: 0.3,
+    read: 0.3,
+    mill: 0.3,
+    call: 0.15,
+    hunt: 0.25,
+  } as Readonly<Record<ItemKind, number>>,
   /** Each exposure of an item makes it this much harder to forget (spacing). */
   spacing: 1,
   /**
@@ -351,6 +377,7 @@ export const LEARNER = {
     clockValue: 1.5,
     clockHold: 0.7,
     windHold: 3,
+    hold: 3,
   } as Readonly<Record<StepKind, number>>,
   /** A called wind takes this many reaction times to work out (the reference wind is recalled). */
   thinkCall: 4,
@@ -444,6 +471,12 @@ export function learnerBot(skill: BotSkill, opts: LearnerOptions = {}): LearnerB
 
   const spread = (by: number): number => rng.range(-by, by);
 
+  /** The hold-over for the range the student said (the true one if it said none). */
+  const holdFor = (w: World): number => {
+    const said = w.shot.said.range;
+    return w.solver.at(Number.isFinite(said) && said > 0 ? said : w.shot.truth.range).elev;
+  };
+
   /** Decides what to answer for the step on show, right or wrong, into `want`. */
   const plan = (w: World, q: Question, step: StepKind): void => {
     const s = w.shot;
@@ -466,6 +499,20 @@ export function learnerBot(skill: BotSkill, opts: LearnerOptions = {}): LearnerB
       if (step === 'range') want.text = String(Math.round((t.range * t.reading) / seen));
       else if (step === 'reading') want.text = formatAngle(seen, unit);
       else if (step === 'windHold') want.aimX = t.wind + noise;
+      else if (step === 'hold') {
+        // It holds for the range it said, which was read to within its noise.
+        want.aimX = t.holdX + noise;
+        want.aimY = holdFor(w) + spread(skill.readNoise);
+      }
+      return;
+    }
+    if (step === 'hold') {
+      // Unsure of the hold: over by a guess, and off for the wind by another.
+      const mag = Math.max(0, Math.abs(t.holdX) + spread(LEARNER.angleErr));
+      const side = (t.holdX < 0 ? -1 : 1) * (flip ? -1 : 1);
+      const lim = aimLimit(s);
+      want.aimX = Math.max(-lim, Math.min(lim, side * mag));
+      want.aimY = Math.max(-lim, Math.min(lim, holdFor(w) + spread(LEARNER.angleErr)));
       return;
     }
     if (step === 'range') {
@@ -571,7 +618,7 @@ export function learnerBot(skill: BotSkill, opts: LearnerOptions = {}): LearnerB
         }
         w.input.cmd = typeToward(s, want);
         read = LEARNER.keyTicks;
-      } else if (step === 'windHold') layToward(w, want);
+      } else if (step === 'windHold' || step === 'hold') layToward(w, want);
       else w.input.cmd = want.opt;
     },
     exportState() {

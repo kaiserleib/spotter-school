@@ -30,6 +30,18 @@ import type {
   UnitSystem,
   WindCall,
 } from '../../sim/types';
+import { huntQuestion } from './hunt';
+
+export {
+  fairHuntItems,
+  HUNT_RANGE_STEP,
+  HUNT_ZOOM_BELOW,
+  huntHoldLimit,
+  huntQuestion,
+  huntRanges,
+  huntZoom,
+  isFairHunt,
+} from './hunt';
 
 /** Milling and reading ranges are multiples of this, yards and metres alike. */
 export const RANGE_STEP = 5;
@@ -56,6 +68,7 @@ const STEPS: Readonly<Record<QuestionKind, readonly StepKind[]>> = {
   clock: ['clockValue', 'clockHold'],
   call: ['windTyped'],
   whole: ['range', 'windHold'],
+  hunt: ['range', 'hold'],
 };
 
 const MILL_ITEMS: readonly number[] = itemsOf('mill');
@@ -143,6 +156,8 @@ function plateQuestion(
     wind,
     dim,
     zoom: (dim === 'w' ? plateW : plateH) < ZOOM_BELOW ? 2 : 1,
+    animal: null,
+    facing: 1,
   };
 }
 
@@ -176,6 +191,8 @@ function barQuestion(
     wind,
     dim: 'h',
     zoom,
+    animal: null,
+    facing: 1,
   };
 }
 
@@ -277,6 +294,8 @@ export function questionForItem(
       const range = drawRange(plate.h[system], b[0], b[1], system, true, rng);
       return plateQuestion(kind, [item.id], plate, range, null, 'h', system);
     }
+    case 'hunt':
+      return huntQuestion(item.id, solver, rng);
   }
 }
 

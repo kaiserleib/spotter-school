@@ -20,11 +20,12 @@ It is a web app first (it installs as a PWA and works offline) and is wrapped fo
 - **Any zero.** Zero at 200 or 300 and the ranges inside your zero are dialed down: the card reads `D 0.5`, the pad's L/R key becomes U/D for an elevation, and the elevation turret turns through zero.
 - **Up to three rifle profiles**, started from one of four example loads or typed from scratch.
 - **Ten units**, three strings each: your dope near and far, reading the reticle, milling the range to a plate, the wind clock, your own wind, wind calls, the whole shot, and the Match, an endless course of fire against a par time.
+- **The Hunt.** Beside the course, open from the first launch: an elk, a mule deer, a whitetail or a pronghorn standing broadside at a range nobody tells you. Range it by the depth of its chest, type the range, hold over for it with the reticle (and off for the wind) and send it. Only the vital zone counts. No turrets, and no gore: the animal stands as it stood.
 - **Three kinds of string**: card open, card shut but peekable, and a Qualification with the card locked, where three misses end it.
 - **Cold Bore**, the daily review built from whatever is due, with the first shot of each day tracked on its own.
 - **Graded by impact.** Where a shot can be flown, it is: a hit is right, a miss is wrong, and Mirage calls the correction with the real numbers.
 - **Six steel plates** of stated size, from a full IPSC to a 6 in diamond, at 100 to 1000 yards or metres.
-- A streak, XP, ranks from Tourist to Wind Wizard, and a patch for each unit.
+- A streak, XP, ranks from Tourist to Wind Wizard, and a patch for each unit and one for the Hunt.
 
 ## Run it
 
@@ -54,7 +55,7 @@ Dev pages: `/tools/gallery.html` (palettes, fonts, sprites, reticles, the scope 
 | Touch / mouse | Drag the scope | The number pad, then ENTER or SEND | The L/R key (U/D on an elevation) | CARD | ZOOM | Pause button |
 | Keys | Arrows | `0` to `9`, `.`, `Backspace`, then `Enter` | `L` / `R` (`U` / `D` on an elevation) | `B` | `Z` | `Esc` / `P` |
 
-On a choice step, `1` to `4` pick an option. `Space` skips a wait.
+On a choice step, `1` to `4` pick an option. `Space` skips a wait, and sends a hunt shot once the hold is laid.
 
 With INPUT set to TURRETS, elevations and typed wind holds are dialed instead: swipe the drum (to the left turns it up, or to the right on the windage turret), tap `-1 CLICK` / `+1 CLICK` for the last click, ZERO to come back to zero, ENTER to send. On the keys the arrows turn it one click (`Shift` for ten), `L` / `R` are the nudges, and `Backspace` is ZERO. Ranges and reticle readings are still typed. The elevation turret turns down through zero for a range inside your zero.
 
@@ -66,7 +67,7 @@ These work on the dev server (`npm run dev`), not in the published build, except
 
 | Flag | What it does |
 |---|---|
-| `?lesson=ID` | Boot straight into a string: `u1-open`, `u1-peek`, `u1-test` … `u9-test`, `match`, `coldbore` (ids in `src/content/course.ts`) |
+| `?lesson=ID` | Boot straight into a string: `u1-open`, `u1-peek`, `u1-test` … `u9-test`, `match`, `coldbore`, `hunt-open`, `hunt-peek`, `hunt-test` (ids in `src/content/course.ts`) |
 | `?t=N` | Start that string with `N` shots already counted |
 | `?save=fresh` / `mid` / `all` | A throwaway in-memory save: a new player, one four units in, or one who has everything. The stored save is untouched |
 | `?day=N` | Shift today by `N` days, to see streaks break and reviews come due |
@@ -83,7 +84,7 @@ src/optics/       reticle patterns, units, plate geometry
 src/content/      the tunables: drill items, the course, plates, loads, tolerances, timings
 src/sim/          the world and its types (the contracts)
 src/game/         one folder per feature of a string: shot, drill, scheduler, scope view, pad, card, HUD
-src/scenes/       title, course, rifle setup, dope card, stats, settings, results
+src/scenes/       title, course, the Hunt, rifle setup, dope card, stats, settings, results
 src/gfx/          the canvas renderer, sprites, the full-resolution scope layer
 src/art/          every sprite, as string grids
 src/audio/        synthesised effects and songs

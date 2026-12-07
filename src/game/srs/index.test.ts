@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LESSON_TARGETS, LESSONS, MATCH_ID, REVIEW_ID, UNITS } from '../../content/course';
-import { ITEM_COUNT } from '../../content/items';
+import { COURSE_ITEM_COUNT, ITEM_COUNT, itemsOf } from '../../content/items';
 import { SRS } from '../../content/srs';
 import { createRng } from '../../engine/rng';
 import type { Memory } from '../../sim/types';
@@ -509,7 +509,8 @@ describe('coldBorePlan', () => {
     expect(spec).toMatchObject({ id: REVIEW_ID, unit: 0, kind: 'review', ask: 'byItem' });
     expect(spec.items).toEqual(unitItems(1));
     expect(spec.target).toBe(Math.max(MIN, unitItems(1).length));
-    expect(shipped.items).toHaveLength(ITEM_COUNT);
+    // The ten units' items: the Hunt's join a plan only as `extra`.
+    expect(shipped.items).toHaveLength(COURSE_ITEM_COUNT);
     expect(shipped.target).toBe(MIN);
   });
 });
@@ -536,5 +537,55 @@ describe('menu counts', () => {
     expect(masteredCount(m)).toBe(2);
     const h = strengthHistogram(m);
     expect(h).toEqual([ITEM_COUNT - 4, 1, 0, 1, 0, 2]);
+  });
+});
+
+describe('Cold Bore and the Hunt', () => {
+  const TODAY = 500;
+  const HUNT_ITEMS = itemsOf('hunt');
+
+  function met(m: Memory, items: readonly number[], due: number): void {
+    for (const i of items) {
+      m.seen[i] = 2;
+      m.strength[i] = 1;
+      m.due[i] = due;
+    }
+  }
+
+  it('without the extra items a plan never holds a hunt item, however due they are', () => {
+    const m = createMemory();
+    met(m, HUNT_ITEMS, TODAY - 9);
+    met(m, UNITS[0]!.items, TODAY - 1);
+    const plan = coldBorePlan(m, [1], TODAY);
+    expect(plan.items.length).toBeGreaterThan(0);
+    for (const i of plan.items) expect(HUNT_ITEMS).not.toContain(i);
+    expect(dueCount(m, [1], TODAY)).toBe(UNITS[0]!.items.length);
+    // An empty list is the same as none.
+    expect(coldBorePlan(m, [1], TODAY, [])).toEqual(plan);
+  });
+
+  it('with them, the hunt items that have been met and are due join; the unmet never do', () => {
+    const m = createMemory();
+    const seen = HUNT_ITEMS.slice(0, 4);
+    met(m, seen, TODAY - 2);
+    met(m, UNITS[0]!.items, TODAY - 1);
+    const plan = coldBorePlan(m, [1], TODAY, HUNT_ITEMS);
+    for (const i of seen) expect(plan.items).toContain(i);
+    for (const i of HUNT_ITEMS.slice(4)) expect(plan.items).not.toContain(i);
+    expect(dueCount(m, [1], TODAY, HUNT_ITEMS)).toBe(UNITS[0]!.items.length + seen.length);
+    const spec = coldBoreSpec(m, [1], TODAY, HUNT_ITEMS);
+    expect(spec.id).toBe(REVIEW_ID);
+    expect(spec.items).toEqual(plan.items);
+    // Not due yet: not there.
+    met(m, seen, TODAY + 3);
+    const later = coldBorePlan(m, [1], TODAY, HUNT_ITEMS);
+    for (const i of seen) expect(later.items).not.toContain(i);
+  });
+
+  it('the plan needs no unit passed to hold hunt items (Cold Bore itself still opens with unit 1)', () => {
+    const m = createMemory();
+    met(m, HUNT_ITEMS, TODAY - 1);
+    expect(coldBorePlan(m, [], TODAY).items).toEqual([]);
+    expect(coldBorePlan(m, [], TODAY, HUNT_ITEMS).items.sort((a, b) => a - b)).toEqual(HUNT_ITEMS);
   });
 });

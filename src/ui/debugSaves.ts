@@ -5,7 +5,7 @@ import { SRS } from '../content/srs';
 import type { DebugSaveId } from '../debug/flags';
 import {
   convertRifle,
-  COURSE_LESSON_IDS,
+  FINISHED_LESSON_IDS,
   createDefaultSave,
   dayNumber,
   normalize,
@@ -40,8 +40,9 @@ function all(s: SaveData, today: number): void {
     if (!shelf) continue;
     for (const i of PER_RIFLE_ITEMS) setItem(shelf, i, 3 + (i % 3), today + 3 + (i % 5), 6, i % 4);
   }
-  s.progress.lessons = [...COURSE_LESSON_IDS];
-  s.progress.best = Object.fromEntries(COURSE_LESSON_IDS.map((id) => [id, 99]));
+  // The course and the Hunt, both finished.
+  s.progress.lessons = [...FINISHED_LESSON_IDS];
+  s.progress.best = Object.fromEntries(FINISHED_LESSON_IDS.map((id) => [id, 99]));
   s.progress.best.coldbore = 14;
   s.progress.patches = [...PATCH_UNITS];
   s.progress.xp = 23000;

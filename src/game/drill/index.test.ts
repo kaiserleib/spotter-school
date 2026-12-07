@@ -186,8 +186,8 @@ function expectValid(q: Question, item: ItemDef, s: Solver): void {
 }
 
 describe('questionForItem', () => {
-  it('there are 84 items, and the loads under test are the four examples', () => {
-    expect(ITEM_COUNT).toBe(84);
+  it('there are 95 items, and the loads under test are the four examples', () => {
+    expect(ITEM_COUNT).toBe(95);
     expect(LOADS.length).toBe(4);
   });
 

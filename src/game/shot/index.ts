@@ -6,7 +6,7 @@ import { CLICK } from '../../content/reticles';
 import { TIMING } from '../../content/timing';
 import { TURRET } from '../../content/turret';
 import { clamp } from '../../engine/math';
-import { roundToClick, toMils } from '../../optics';
+import { roundToClick, toMils, vitalCentreX, vitalCentreY } from '../../optics';
 import type { Cmd, Grade, Question, Shot, StepKind } from '../../sim/types';
 import { emptySaid, type System, type World } from '../../sim/world';
 import { editEntry, type EntryOpts } from '../../ui/pad';
@@ -20,7 +20,14 @@ import {
   dialText,
   isDialStep,
 } from './dial';
-import { abandonedGrade, gradeQuestion, impactHits, truthOf, type Impact } from './grade';
+import {
+  abandonedGrade,
+  gradeQuestion,
+  impactHits,
+  impactOnAnimal,
+  truthOf,
+  type Impact,
+} from './grade';
 
 export {
   clickPitch,
@@ -31,7 +38,15 @@ export {
   dialText,
   isDialStep,
 } from './dial';
-export { clockValueOf, gradeQuestion, impactHits, truthOf, type Impact } from './grade';
+export {
+  clockValueOf,
+  gradeQuestion,
+  impactHits,
+  impactOnAnimal,
+  truthOf,
+  vitalMils,
+  type Impact,
+} from './grade';
 
 // Typing rules per step (docs/design.md → "Controls"); shared so a key press allocates nothing.
 const RANGE_ENTRY: EntryOpts = { decimals: 0, maxLen: 4 };
@@ -131,6 +146,12 @@ export function askQuestion(w: World, q: Question): void {
   s.tof = 0;
   s.aimX = w.rng.range(-SCOPE_VIEW.startOff, SCOPE_VIEW.startOff);
   s.aimY = w.rng.range(-SCOPE_VIEW.startOff, SCOPE_VIEW.startOff);
+  if (q.animal) {
+    // The aim is measured from the vital zone, and starts near the middle of the chest
+    // line: where the reticle first rests must not say where the vitals are.
+    s.aimX -= vitalCentreX(q.animal, q.facing) * q.plateH;
+    s.aimY -= vitalCentreY(q.animal) * q.plateH;
+  }
   clampAim(s);
   setPhase(s, 'ask');
   w.events.emit('questionAsked', { kind: q.kind, items: q.items });
@@ -170,9 +191,11 @@ function fire(w: World, q: Question): void {
   // One solver lookup per shot (`at` allocates), two for a whole shot.
   if (q.kind === 'dope') s.dialed = s.said.elev;
   else if (q.kind === 'whole') s.dialed = roundToClick(w.solver.at(s.said.range).elev, unit);
+  // A hunt shot is held over: the turret stays on the zero.
+  else if (q.kind === 'hunt') s.dialed = 0;
   else s.dialed = s.truth.elev;
   s.tof = clamp(w.solver.at(q.range).tof, TIMING.flightMin, TIMING.flightMax);
-  if (q.steps.indexOf('windHold') < 0) {
+  if (q.steps.indexOf('windHold') < 0 && q.steps.indexOf('hold') < 0) {
     // A typed hold is laid on the plate for the flight, so the view shows what was said.
     s.aimX = Number.isNaN(s.said.wind) ? 0 : s.said.wind;
     s.aimY = 0;
@@ -186,15 +209,29 @@ function fire(w: World, q: Question): void {
 
 function land(w: World, q: Question): void {
   const s = w.shot;
-  // The hold is what was said, not the aim: a typed hold beyond the view's limit still counts.
-  const holdX = Number.isNaN(s.said.wind) ? 0 : s.said.wind;
-  impact.x = holdX - s.truth.wind;
-  impact.y = s.aimY + s.dialed - s.truth.elev;
+  const hunt = q.kind === 'hunt';
+  if (hunt) {
+    // Nothing is dialed: the bullet lands where the reticle pointed, less the hold it needed.
+    impact.x = s.said.aimX - s.truth.holdX;
+    impact.y = s.said.aimY - s.truth.holdY;
+  } else {
+    // The hold is what was said, not the aim: a typed hold beyond the view's limit still counts.
+    const holdX = Number.isNaN(s.said.wind) ? 0 : s.said.wind;
+    impact.x = holdX - s.truth.wind;
+    impact.y = s.aimY + s.dialed - s.truth.elev;
+  }
   const hit = impactHits(q, impact.x, impact.y);
   w.events.emit('shotLanded', { hit, x: impact.x, y: impact.y, range: q.range });
-  if (hit) {
-    const perUnit = w.rifle.system === 'imperial' ? TIMING.soundPerYard : TIMING.soundPerMetre;
-    w.events.emit('sfx', { id: 'steel', delay: Math.min(q.range * perUnit, TIMING.soundMax) });
+  const perUnit = w.rifle.system === 'imperial' ? TIMING.soundPerYard : TIMING.soundPerMetre;
+  const late = Math.min(q.range * perUnit, TIMING.soundMax);
+  if (hunt) {
+    // No steel out here. Anything that struck the animal is the same dull thump, vitals or
+    // not; only a clean miss throws dirt.
+    if (hit || impactOnAnimal(q, impact.x, impact.y)) {
+      w.events.emit('sfx', { id: 'thump', delay: late });
+    } else w.events.emit('sfx', { id: 'dirt' });
+  } else if (hit) {
+    w.events.emit('sfx', { id: 'steel', delay: late });
   } else {
     w.events.emit('sfx', { id: 'dirt' });
   }
@@ -387,6 +424,12 @@ function ask(w: World, q: Question): void {
     if (cmd !== 'enter') return;
     s.said.wind = s.aimX;
     answer(w, q, step, s.aimX);
+  } else if (step === 'hold') {
+    // SEND, Enter or Space: there is nothing else on this step to skip.
+    if (cmd !== 'enter' && cmd !== 'next') return;
+    s.said.aimX = s.aimX;
+    s.said.aimY = s.aimY;
+    answer(w, q, step, s.aimY);
   } else choiceStep(w, q, step, cmd);
 }
 

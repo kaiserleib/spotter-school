@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { REVIEW_ID, MATCH_ID, UNITS } from '../content/course';
 import { ITEMS } from '../content/items';
-import { MIRAGE_LINES } from '../content/mirage';
+import { HUNT_LINES, MIRAGE_LINES } from '../content/mirage';
 import { RANKS, XP } from '../content/xp';
 import type { LessonSummary } from '../game/lesson';
 import { applyLesson, createDefaultSave, type SaveData } from '../meta';
@@ -286,5 +286,42 @@ describe('names and closing lines', () => {
     for (const l of closingLines('done', null)) expect(l).not.toMatch(/QUALIFIED|PASS|IMPACT/);
     expect(closingLines('done', null).length).toBeGreaterThan(3);
     expect(closingLines('left', null)).toEqual([]);
+  });
+});
+
+describe('a hunt string on the results screen', () => {
+  const huntItem = ITEMS.findIndex((i) => i.kind === 'hunt' && i.animal === 'muledeer');
+
+  it("a miss is listed under the animal's name, with no plate icon", () => {
+    const row = missRow(
+      { item: huntItem, cause: 'range', said: '350 YD', truth: '420 YD' },
+      'imperial',
+    );
+    expect(row).toEqual({ icon: null, label: 'MULE DEER', said: '350 YD', truth: '420 YD' });
+    expect(missRow({ item: huntItem, cause: 'hold', said: '', truth: '' }, 'metric').label).toBe(
+      'MULE DEER',
+    );
+  });
+
+  it('the Hunt unlocks under its own name, not as a numbered unit', () => {
+    expect(unlockName('hunt-open')).toBe('THE HUNT');
+    expect(unlockName('hunt-peek')).toBe('PEEK STRING');
+    expect(unlockName('hunt-test')).toBe('QUALIFICATION');
+  });
+
+  it("a hunt Qualification ends in the Hunt's words, passed or ceased; the course's are untouched", () => {
+    expect(closingLines('passed', null, true)).toBe(HUNT_LINES.pass);
+    expect(closingLines('ceased', null, true)).toBe(HUNT_LINES.cease);
+    expect(closingLines('passed', null)).toBe(MIRAGE_LINES.pass);
+    expect(closingLines('ceased', null)).toBe(MIRAGE_LINES.cease);
+    expect(closingLines('done', null, true)).toEqual(closingLines('done', null));
+    const passed = resultsModel(
+      input(debugSave('mid', TODAY), summary({ lessonId: 'hunt-test', shots: 15, hits: 15 })),
+    );
+    expect(HUNT_LINES.pass).toContain(passed.mirage);
+    const course = resultsModel(
+      input(debugSave('mid', TODAY), summary({ lessonId: 'u2-test', shots: 15, hits: 15 })),
+    );
+    expect(MIRAGE_LINES.pass).toContain(course.mirage);
   });
 });

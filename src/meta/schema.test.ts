@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { STAGE } from '../content/course';
+import { readFileSync } from 'node:fs';
+import { HUNT_LESSON_IDS, HUNT_UNIT, STAGE } from '../content/course';
 import {
   STANDARD_TARGET_SIZE,
   TARGET_SIZE_MAX,
   TARGET_SIZE_MIN,
   TARGET_SIZES,
 } from '../content/grading';
-import { ITEM_COUNT, ITEMS, itemByKey } from '../content/items';
+import { COURSE_ITEM_COUNT, ITEM_COUNT, ITEMS, itemByKey, itemsOf } from '../content/items';
 import { DEFAULT_RIFLE, FIELD_LIMITS, MAX_PROFILES } from '../content/loads';
 import { SRS } from '../content/srs';
 import { debugSave } from '../ui/debugSaves';
@@ -65,7 +66,7 @@ describe('defaults', () => {
     expect(PER_RIFLE_ITEMS.length).toBe(ITEMS.filter((i) => i.perRifle).length);
     expect(PER_RIFLE_ITEMS.length).toBeGreaterThan(0);
     expect(PER_RIFLE_ITEMS.length).toBeLessThan(ITEM_COUNT);
-    expect(TEST_UNITS).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(TEST_UNITS).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, HUNT_UNIT]);
   });
 });
 
@@ -259,7 +260,7 @@ describe('normalize', () => {
       progress: {
         lessons: ['u2-open', 'nope', 'u1-open', 'u1-open', 'coldbore', 5],
         best: { 'u1-open': 99, 'u2-open': 7.9, nope: 4, coldbore: 9, match: 40, 'u1-peek': -2 },
-        patches: [3, 3, 11, '1', 0],
+        patches: [3, 3, 12, '1', 0],
         xp: 12.7,
       },
     }).progress;
@@ -267,6 +268,20 @@ describe('normalize', () => {
     expect(p.best).toEqual({ 'u1-open': 12, 'u2-open': 7, match: 40, coldbore: 9 });
     expect(p.patches).toEqual([3]);
     expect(p.xp).toBe(12);
+  });
+
+  it("keeps the Hunt beside the course: its strings after the course's, its patch tied to its Qualification", () => {
+    const a = normalize({ progress: { lessons: ['hunt-peek', 'u1-open', 'hunt-open'] } }).progress;
+    expect(a.lessons).toEqual(['u1-open', 'hunt-open', 'hunt-peek']);
+    expect(a.patches).toEqual([]);
+    const b = normalize({ progress: { lessons: ['hunt-test'], best: { 'hunt-test': 99 } } });
+    expect(b.progress.patches).toEqual([HUNT_UNIT]);
+    expect(b.progress.best).toEqual({ 'hunt-test': 15 });
+    const c = normalize({ progress: { patches: [HUNT_UNIT] } }).progress;
+    expect(c.lessons).toEqual(['hunt-test']);
+    // The Hunt's patch is not the Match's, and says nothing about the ten units.
+    expect(b.match.bestStage).toBe(0);
+    expect(c.patches).toEqual([HUNT_UNIT]);
   });
 
   it('a finished Qualification and its patch always agree', () => {
@@ -323,6 +338,46 @@ describe('parseSave', () => {
   });
 });
 
+describe('a save from before the Hunt', () => {
+  // Written by the code on `main` before the Hunt: `debugSave('mid' | 'all', 500)`, serialized.
+  const old = JSON.parse(readFileSync('tests/fixtures/save-pre-hunt.json', 'utf8')) as Record<
+    'mid' | 'all',
+    { memory: Record<string, number[]>; shelves: Record<string, number[]>[] }
+  >;
+
+  it('had 84 items, and loads with nothing moved: memory padded, the rest as it was', () => {
+    expect(COURSE_ITEM_COUNT).toBe(84);
+    for (const which of ['mid', 'all'] as const) {
+      const raw = old[which];
+      expect(raw.memory.strength).toHaveLength(COURSE_ITEM_COUNT);
+      const s = parseSave(JSON.stringify(raw));
+      expect(s.version).toBe(SAVE_VERSION);
+      for (const key of ['strength', 'due', 'seen', 'wrong'] as const) {
+        expect(s.memory[key], `${which} ${key}`).toHaveLength(ITEM_COUNT);
+        expect(s.memory[key].slice(0, COURSE_ITEM_COUNT)).toEqual(raw.memory[key]);
+        expect(s.memory[key].slice(COURSE_ITEM_COUNT).every((v) => v === 0)).toBe(true);
+        s.shelves.forEach((shelf, i) => {
+          expect(shelf[key]).toHaveLength(ITEM_COUNT);
+          expect(shelf[key].slice(0, COURSE_ITEM_COUNT)).toEqual(raw.shelves[i]![key]);
+        });
+      }
+      // Everything but the item arrays is what was written, key for key.
+      expect({ ...s, memory: null, shelves: null }, which).toEqual({
+        ...raw,
+        memory: null,
+        shelves: null,
+      });
+      for (const i of itemsOf('hunt')) expect(s.memory.seen[i]).toBe(0);
+    }
+  });
+
+  it('knows nothing of the Hunt: no hunt string finished, no patch', () => {
+    const s = parseSave(JSON.stringify(old.all));
+    expect(s.progress.lessons.filter((l) => HUNT_LESSON_IDS.includes(l))).toEqual([]);
+    expect(s.progress.patches).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+});
+
 describe('debug saves', () => {
   it('fresh is a new player', () => {
     expect(debugSave('fresh', DAY)).toEqual(createDefaultSave());
@@ -352,8 +407,8 @@ describe('debug saves', () => {
   it('all: everything passed, every item at 5', () => {
     const s = debugSave('all', DAY);
     expect(s.onboarded).toBe(true);
-    expect(s.progress.lessons).toEqual(COURSE_LESSON_IDS);
-    expect(s.progress.patches).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(s.progress.lessons).toEqual([...COURSE_LESSON_IDS, ...HUNT_LESSON_IDS]);
+    expect(s.progress.patches).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, HUNT_UNIT]);
     expect(s.memory.strength.every((v) => v === SRS.maxStrength)).toBe(true);
     expect(s.memory.due.every((v) => v > DAY)).toBe(true);
     expect(s.profiles.every((p) => p !== null)).toBe(true);

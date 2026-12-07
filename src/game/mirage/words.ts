@@ -5,11 +5,14 @@ import { CLOCK_VALUE_NAMES } from '../../content/grading';
 import {
   CORRECTIONS,
   fillLine,
+  HUNT_CORRECTIONS,
+  HUNT_LINES,
   MIRAGE_LINES,
   MIRAGE_MAX_ROWS,
   RANGE_FLOWN_CORRECTIONS,
   wrapLine,
 } from '../../content/mirage';
+import { animalById, chestLabel } from '../../content/animals';
 import { plateById, plateSizeLabel } from '../../content/plates';
 import type { Rng } from '../../engine/rng';
 import { formatAngle, formatElev, toUnit } from '../../optics';
@@ -84,6 +87,10 @@ export function promptText(q: Question, stepIndex: number, rifle: Rifle): string
     case 'reading':
       return q.dim === 'h' ? 'HOW TALL IS IT?' : 'HOW WIDE IS IT?';
     case 'range': {
+      if (q.animal) {
+        const animal = animalById(q.animal);
+        return `${animal.name}. ${chestLabel(animal, sys)}. HOW FAR?`;
+      }
       if (!q.plate) return 'HOW FAR?';
       const plate = plateById(q.plate);
       return `${plate.name[sys]}, ${plateSizeLabel(plate, sys)}. HOW FAR?`;
@@ -94,10 +101,18 @@ export function promptText(q: Question, stepIndex: number, rifle: Rifle): string
       return 'HOLD WHICH WAY?';
     case 'windHold':
       return q.wind ? `${windText(q.wind, sys)}. HOLD AND SEND.` : 'HOLD AND SEND.';
+    case 'hold':
+      return q.wind ? `${windText(q.wind, sys)}. HOLD OVER. SEND.` : NO_WIND_PROMPT;
     default:
       return '';
   }
 }
+
+/** A hunt shot with no wind to hold for. */
+export const NO_WIND_PROMPT = 'NO WIND. LUCKY YOU. HOLD OVER.';
+
+/** A hunt shot: the miss is told by `HUNT_LINES` and `HUNT_CORRECTIONS` where they have words for it. */
+const isHunt = (q: Question): boolean => q.kind === 'hunt';
 
 export interface MissTexts {
   said: string;
@@ -126,8 +141,18 @@ export function missTexts(q: Question, grade: Grade, rifle: Rifle): MissTexts {
         truth: elevText(truth.elev, unit, crossed),
       };
     }
+    case 'hold': {
+      // Held under where it wanted over, or the reverse: both carry their direction.
+      const crossed = said.aimY * truth.holdY < 0;
+      return {
+        said: elevText(said.aimY, unit, crossed),
+        truth: elevText(truth.holdY, unit, crossed),
+      };
+    }
     case 'wind':
     case 'windSide':
+      // A hunt shot's hold-off is where the reticle was laid, not a number that was typed.
+      if (isHunt(q)) return { said: holdText(said.aimX, unit), truth: holdText(truth.holdX, unit) };
       return { said: holdText(said.wind, unit), truth: holdText(truth.wind, unit) };
     case 'reading':
       return { said: readingText(said.reading, unit), truth: readingText(truth.reading, unit) };
@@ -165,7 +190,7 @@ export function correctionVars(q: Question, grade: Grade, rifle: Rifle): Record<
     const x = grade.flown ? grade.impactX : gap(said.wind, truth.wind);
     vars.off = formatAngle(Math.abs(x), unit);
     vars.dir = x < 0 ? 'LEFT' : 'RIGHT';
-  } else if (cause === 'elev' || (cause === 'range' && grade.flown)) {
+  } else if (cause === 'elev' || cause === 'hold' || (cause === 'range' && grade.flown)) {
     const y = grade.flown ? grade.impactY : gap(said.elev, truth.elev);
     vars.off = formatAngle(Math.abs(y), unit);
     vars.dir = y < 0 ? 'LOW' : 'HIGH';
@@ -199,14 +224,8 @@ export function correctionRows(
   rng: Rng,
   used: string[],
 ): string[] {
-  const cause = grade.cause;
   const vars = glued(correctionVars(q, grade, rifle));
-  const group =
-    cause === null
-      ? MIRAGE_LINES.correct
-      : cause === 'range' && grade.flown
-        ? RANGE_FLOWN_CORRECTIONS
-        : CORRECTIONS[cause];
+  const group = correctionGroup(q, grade);
   const fillableOnes = group.filter((line) => fillable(line, vars));
   const fitting = fillableOnes.filter(
     (line) => wrapLine(fillLine(line, vars)).length <= MIRAGE_MAX_ROWS,
@@ -219,9 +238,23 @@ export function correctionRows(
   return rows;
 }
 
+/** The templates a miss is corrected from. */
+function correctionGroup(q: Question, grade: Grade): readonly string[] {
+  const cause = grade.cause;
+  if (cause === null) return MIRAGE_LINES.correct;
+  if (isHunt(q)) {
+    // On the animal and outside the vitals: that is said first, whatever caused it.
+    if (grade.body) return HUNT_LINES.body;
+    if (cause === 'range') return HUNT_CORRECTIONS.range;
+    if (cause === 'wind') return q.wind ? HUNT_CORRECTIONS.wind : HUNT_CORRECTIONS.calm;
+  }
+  return cause === 'range' && grade.flown ? RANGE_FLOWN_CORRECTIONS : CORRECTIONS[cause];
+}
+
 /** Which `used` list a grade's correction draws against. */
 export function correctionKey(grade: Grade): string {
   if (grade.cause === null) return 'correct';
+  if (grade.body) return 'correct:body';
   return grade.cause === 'range' && grade.flown ? 'correct:rangeFlown' : `correct:${grade.cause}`;
 }
 

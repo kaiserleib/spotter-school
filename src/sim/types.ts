@@ -7,6 +7,8 @@
 //   - plate sizes are in the rifle's small unit: inches (imperial) or centimetres (metric).
 //   - x is positive to the RIGHT, y is positive UP, as seen through the scope.
 
+import type { AnimalId } from '../content/animals';
+
 export type EntityId = number;
 
 /** Playfield, logical px. Origin top-left, +y down. Matches `engine/display.ts`. */
@@ -127,16 +129,19 @@ export type PlateShape = 'ipsc' | 'rect' | 'round' | 'diamond' | 'bar';
  * What is being asked. dope: your elevation at a stated range. windDope: your reference
  * wind at a stated range. read: how many mils tall or wide. mill: how far. clock: what a
  * direction is worth and which way to hold. call: a typed hold for a called wind at a
- * stated range. whole: range it, then hold the wind in the reticle and send it.
+ * stated range. whole: range it, then hold the wind in the reticle and send it. hunt: range
+ * an animal by its chest, then hold over (and off for the wind) in the reticle and send it.
  */
-export type QuestionKind = 'dope' | 'windDope' | 'read' | 'mill' | 'clock' | 'call' | 'whole';
+export type QuestionKind =
+  'dope' | 'windDope' | 'read' | 'mill' | 'clock' | 'call' | 'whole' | 'hunt';
 
 /**
  * One thing to answer. elev, windTyped, reading, range: typed on the pad. clockValue,
  * clockHold: one of the options. windHold: drag the reticle, then `enter` sends the shot.
+ * hold: the same drag, read in both axes: elevation is held too, with nothing dialed.
  */
 export type StepKind =
-  'elev' | 'windTyped' | 'reading' | 'range' | 'clockValue' | 'clockHold' | 'windHold';
+  'elev' | 'windTyped' | 'reading' | 'range' | 'clockValue' | 'clockHold' | 'windHold' | 'hold';
 
 /** A called wind: `speed` in mph (imperial) or m/s (metric), from `clock` o'clock (1..12). */
 export interface WindCall {
@@ -153,10 +158,17 @@ export interface Question {
   /** The plate on show. Gauge questions (dope, windDope, call) show a `bar`. */
   plate: PlateId | null;
   shape: PlateShape;
-  /** The plate's real size, small units; 0 for a bar. */
+  /**
+   * The plate's real size, small units; 0 for a bar. For an animal `sizeH` is its chest
+   * depth and `sizeW` the diameter of its vital zone.
+   */
   sizeW: number;
   sizeH: number;
-  /** What the plate subtends at the true range, mils. For a bar this is the tolerance window. */
+  /**
+   * What the plate subtends at the true range, mils. For a bar this is the tolerance window.
+   * For an animal `plateH` is what its chest subtends, so one chest unit of its outline is
+   * `plateH` mils, and `plateW` is the vital zone's diameter.
+   */
   plateW: number;
   plateH: number;
   /** The true range. */
@@ -168,6 +180,13 @@ export interface Question {
   dim: 'h' | 'w';
   /** The power the scope starts at: 1 low, 2 high. */
   zoom: 1 | 2;
+  /**
+   * hunt: the animal on show; null everywhere else. `plate` is then null and `shape` is
+   * 'round' (the vital zone is a circle): the animal's outline is `ANIMAL_SHAPES`.
+   */
+  animal: AnimalId | null;
+  /** hunt: 1 when the animal faces right, -1 left. 1 everywhere else. */
+  facing: -1 | 1;
 }
 
 /** What is right, worked out when the question is asked. Angles in mils. */
@@ -183,6 +202,14 @@ export interface Truth {
   clockValue: number;
   /** clock: -1 hold left, 0 no hold, 1 hold right. */
   clockHold: number;
+  /**
+   * hunt: where the reticle has to point to put the bullet in the middle of the vital zone,
+   * relative to that middle, mils: `holdY` up (the come-up for the true range, not rounded:
+   * a hold is not clicked; negative inside the zero range) and `holdX` right (into the
+   * wind). 0 everywhere else.
+   */
+  holdX: number;
+  holdY: number;
 }
 
 /** What the player said. A field is NaN until its step has been answered. */
@@ -196,11 +223,17 @@ export interface Said {
   reading: number;
   clockValue: number;
   clockHold: number;
+  /** hunt: where the reticle pointed when the shot was sent, relative to the middle of the vital zone, mils (+x right, +y up). */
+  aimX: number;
+  aimY: number;
 }
 
-/** What was off, for Mirage's correction. */
+/**
+ * What was off, for Mirage's correction. `hold`: a hunt shot ranged well enough and held
+ * too high or too low (its `range` is a range said wrong, its `wind` a hold-off wrong).
+ */
 export type MissCause =
-  'range' | 'elev' | 'wind' | 'windSide' | 'reading' | 'clockValue' | 'clockHold' | 'time';
+  'range' | 'elev' | 'wind' | 'windSide' | 'reading' | 'clockValue' | 'clockHold' | 'time' | 'hold';
 
 export interface ItemGrade {
   item: number;
@@ -216,11 +249,13 @@ export interface Grade {
   cause: MissCause | null;
   /** A shot was flown (every kind but read, mill and clock). */
   flown: boolean;
-  /** Where it landed relative to the plate's centre, mils (+x right, +y up). */
+  /** Where it landed relative to the plate's centre (hunt: the middle of the vital zone), mils (+x right, +y up). */
   impactX: number;
   impactY: number;
-  /** It struck the plate. Equal to `right` for a flown shot. */
+  /** It struck the plate (hunt: the vital zone). Equal to `right` for a flown shot. */
   hit: boolean;
+  /** hunt: it struck the animal outside the vital zone. A miss, and worse than a clean one. */
+  body: boolean;
   truth: Truth;
   said: Said;
 }
@@ -264,7 +299,7 @@ export interface Shot {
   both: boolean;
   /** On a `both` step: the entry on show was typed, so the next digit adds to it. A dialed one is replaced. */
   typed: boolean;
-  /** Where the reticle's centre points, relative to the plate's centre, mils. */
+  /** Where the reticle's centre points, relative to the plate's centre (hunt: the middle of the vital zone), mils. */
   aimX: number;
   aimY: number;
   /** 1 low power, 2 high. */
@@ -287,7 +322,7 @@ export type LessonKind = 'open' | 'peek' | 'test' | 'review' | 'match';
 /** One string, from `src/content/course.ts`. */
 export interface LessonSpec {
   id: string;
-  /** 1..10; 0 for Cold Bore. */
+  /** 1..10; 0 for Cold Bore; 11 for the Hunt. */
   unit: number;
   kind: LessonKind;
   /** What every question is, or `byItem`: whatever the drawn item's kind calls for. */

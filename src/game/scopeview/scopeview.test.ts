@@ -115,6 +115,7 @@ function grade(w: World, flown: boolean, right: boolean, x = 0, y = 0): Grade {
     impactX: x,
     impactY: y,
     hit: flown && right,
+    body: false,
     truth: w.shot.truth,
     said: w.shot.said,
   };

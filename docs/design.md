@@ -175,6 +175,7 @@ A question (`Question`) has a kind, one or two spaced-repetition items, and one 
 | `clock` | the plate, and "WIND FROM 4 O'CLOCK" | `clockValue`, then `clockHold` (skipped when the value is NONE) | no | both right |
 | `call` | a gauge bar at a stated range, and a called wind | `windTyped` | yes | within the larger of 0.2 mil and 15% of the true hold, and the right side |
 | `whole` | a plate and its size, then a called wind | `range`, then `windHold` | yes | the impact |
+| `hunt` | an animal and its chest size, then a light wind or none (see "The Hunt") | `range`, then `hold` | yes | the impact, in the vital zone only |
 
 **Gauge bars.** Drills graded on a tolerance still fly the shot, at a plate that *is* the tolerance: for `dope` a bar 1.2 mils wide and exactly the tolerance tall (±1 click), for `windDope` and `call` a bar 1.2 mils tall and exactly the tolerance wide. So a hit is right and a miss is wrong, with no second rule.
 
@@ -198,6 +199,63 @@ where `holdX` is the typed hold or `aimX`, and `aimY` is 0 for typed steps. The 
 **Wind calls.** Range band (200–400, 400–600, 600–800, 800–1000) × strength (3–6, 7–12, 13–20 mph; metric 1–2, 3–5, 6–9 m/s) × full value (3 or 9 o'clock) or part value (1, 2, 4, 5, 7, 8, 10, 11): 24 items. Speeds are whole numbers. 12 and 6 are asked only by the clock unit.
 
 **The clock.** Hours 12 and 6 are worth NONE; 1, 5, 7 and 11 HALF; 2, 4, 8 and 10 MOST (0.87); 3 and 9 FULL. Winds from 1 to 5 are held RIGHT, from 7 to 11 LEFT.
+
+## The Hunt
+
+A second way in from the title, beside the course and open from the first launch. It puts ranging and holding together on something that is not a plate: a game animal standing broadside at a range nobody states. The player ranges it by the depth of its chest, types the range, holds over for it with the reticle (and off for the wind), and sends it. Nothing is dialed: the turrets stay on the zero, whatever INPUT says.
+
+### The animals (`src/content/animals.ts`, `src/content/animalShapes.ts`)
+
+| Id | Name | Chest, withers to brisket | Vital zone, across | Asked out to |
+|---|---|---|---|---|
+| `elk` | BULL ELK | 25 in / 64 cm | 14 in / 36 cm | 600 |
+| `muledeer` | MULE DEER | 19 in / 48 cm | 10 in / 25 cm | 500 |
+| `whitetail` | WHITETAIL | 17 in / 43 cm | 9 in / 23 cm | 400 |
+| `pronghorn` | PRONGHORN | 15 in / 38 cm | 8 in / 20 cm | 500 |
+
+Typical adults; the Hunt screen says real animals vary. An animal's outline is in **chest units**: 1 is the chest line, the origin is the middle of it, and the vital zone is a circle with its own centre somewhere inside the chest. It is drawn so that the chest line subtends exactly what the stated size does at the true range, facing left or right.
+
+### A hunt question
+
+Kind `hunt`, steps `range` then `hold`, one item. `sizeH` is the chest in the rifle's units and `plateH` what it subtends; `sizeW` and `plateW` are the vital zone's diameter; `animal` and `facing` say what stands there. The scene's origin is the middle of the vital zone.
+
+- **Range.** Mirage: `BULL ELK. CHEST 25 IN. HOW FAR?` The player measures withers to brisket against the reticle and types the range. In a card-open string the chest line is bracketed and the card strip shows the milling formula.
+- **Hold.** Mirage gives the wind (`6 MPH FROM 9. HOLD OVER. SEND.`) or says there is none. The player drags the view in two dimensions until the reticle is held over and off, and sends with the SEND key or Space. In a card-open string the strip shows the dope rows. The reticle starts near the middle of the chest line, never already on the vitals.
+
+**Flying it.** The shot is flown from the zero with the solver's own come-up and wind hold for the true range, **not rounded to a click** (`Truth.holdX`, `Truth.holdY`). The impact, in mils from the middle of the vital zone:
+
+- `x = aimX − holdX`
+- `y = aimY − holdY`
+
+Inside the zero range `holdY` is negative: a hold-under.
+
+**Grading.** Right only when the impact is in the vital zone (the edge counts). The range typed is never graded by itself: say it wrong and hold right anyway and the shot is right. A hit on the animal outside the vital zone is a **miss** (`Grade.body`), and Mirage treats it as worse than a clean one. A miss off the animal throws dust like any other.
+
+**What is blamed** (`MissCause`): if the height alone would have missed, `range` when the range typed was outside the milling tolerance (5%) and `hold` (new) when it was inside; otherwise `wind`, or `windSide` when the hold-off was to the wrong side. When neither axis alone would have missed, the larger one. Mirage's correction says the two ranges for `range`, the hold laid and the hold wanted for `hold`, and the hold-off for the wind.
+
+**No gore.** The animal stands as it stood whatever happened. After the shot the vital ring is drawn and a strike on the animal leaves the same small dark mark a plate gets. There is no blood, no wound, no fall and no carcass, in the picture or in the words. A strike is a dull, low `thump`, heard late by the travel time of sound; never the ring of steel.
+
+### Items and fairness (`src/content/items.ts`, `src/content/hunt.ts`, `src/game/drill/hunt.ts`)
+
+A hunt item is an animal in a range band: 100–250, 250–400 or 400–600 (yards and metres alike), where the animal's furthest range leaves at least 50 of the band. 11 items, per rifle, **appended** after the course's 84 so that every older item keeps its id.
+
+Ranges are multiples of 5. A range is asked for a rifle only if:
+
+- the chest reads between 0.5 and 4.5 mils (it has to be measured against the reticle, so an elk is asked from about 155 yards out);
+- the hold-over can be laid at low power with half a mil to spare (at most 4.5 mils);
+- a range said 4% wrong (`GRADING.fairRangeFrac`) and held perfectly for would still land in the vital zone.
+
+A band with no such range for this rifle falls back to the nearest range that has one, and its item is left out of the hunt strings' pool while any other is left. The four example loads can be asked every item, in yards or metres, zeroed at 100 or 200.
+
+The scope starts at high power when the chest reads under 1.3 mils and the hold still fits there, otherwise at low. One question in four has no wind; the rest draw a light one (the two lower strengths of the wind calls, from any hour that is worth something), eased until its hold-off is at most half of what the reticle can be laid to.
+
+### Strings, credit and the save
+
+Three strings, `hunt-open`, `hunt-peek` and `hunt-test`, with the same lengths, strikes, card rules, credit, XP and silent help as a unit's three. `hunt-open` is open from the first launch; the others unlock in order, and the Qualification awards a patch (number 11, a hoof track). The Hunt is unit 11 in the data and is **not** one of the ten: it opens nothing in the course and nothing in the course opens it. A finished hunt string extends the streak and counts in the stats like any other.
+
+Hunt items are never drawn into the ten units' strings or the Match. They join Cold Bore once any hunt string has been finished, and then only the ones the player has met. A player who never opens the Hunt gets the same course, the same questions for the same seed and the same stats as before it existed (`tests/sim/prehunt.test.ts` holds runs recorded before it to their hashes).
+
+The **Hunt screen** (HUNT on the title): the three strings with their states and the patch, and the four animals drawn to scale with their chest sizes in the active rifle's units.
 
 ## Spaced repetition
 
@@ -294,11 +352,12 @@ RESET PROGRESS erases everything except settings and the rifle profiles.
 
 ## Menus and flow
 
-Boot → (first launch: Onboarding) → Title → Course → a string → Results → Course.
+Boot → (first launch: Onboarding) → Title → Course → a string → Results → Course. Or Title → Hunt → a hunt string → Results → Hunt.
 
 - **Onboarding** (once): Mirage says one line, then PICK YOUR LOAD (the four examples or ENTER MY OWN, and a UNITS row: imperial or metric), then the scope (unit, focal plane, pattern, shown live, and INPUT: pad or turrets), then DONE. Everything can be changed later.
-- **Title**: the logo over the dawn range, Mirage with his greeting or guilt line, the streak, and PLAY (the course), RIFLE, DOPE CARD, STATS, SETTINGS.
+- **Title**: the logo over the dawn range, Mirage with his greeting or guilt line, the streak, and PLAY (the course) and HUNT side by side, then RIFLE, DOPE CARD, STATS, SETTINGS.
 - **Course**: a vertical path of ten units, each with its three strings (card open, peek, Qualification) and its patch; Cold Bore at the top when unlocked, with how many items are due; locked units dimmed.
+- **Hunt**: the Hunt's three strings and its patch over the four animals, drawn to scale with their chest sizes; see "The Hunt".
 - **Rifle**: the three profile slots; for the active one, the load, the air and the scope as a list of fields. Tapping a number opens the pad over it; tapping a choice cycles it. The reticle is shown live at the top.
 - **Dope Card**: the calculator. A table for the active rifle every 100 (or 50, or 25: a STEP button) from 100 to 1000: range, come-up, reference-wind hold, drop, velocity, energy, time of flight; rows at the card's hundreds tinted by the item's strength, from paper to gold. PRINT makes a one-page card through the browser.
 - **Stats**: rank and XP, streak, cold-bore record, totals, hit rate by item kind, the Match records.
@@ -322,6 +381,7 @@ No music during a string: a low wind bed, and the shot. One menu song.
 | `flight` | during the flight: a thin falling hiss |
 | `steel` | a hit, delayed by the travel time of sound: a bright ring |
 | `dirt` | a miss: a dull puff |
+| `thump` | the Hunt: a strike on the animal, vitals or not, delayed like the steel: dull and low, nothing that rings |
 | `key`, `key_back`, `key_enter` | pad presses |
 | `zoom` | the power ring |
 | `turret`, `turret_mark` | one click of a turret; the heavier one as a whole-number mark goes by |
@@ -351,8 +411,8 @@ Measured for the typical learner over 10 seeds (the table is in `tickets/T24-int
 
 ## Dev moments
 
-`?lesson=<id>` picks the string and `?t=<n>` starts it with *n* shots counted. Worth jumping to: `?lesson=u9-test&t=6` (a whole shot through the reticle), `?lesson=u1-open` (the card open), `?lesson=match` (the stage clock), the Dope Card screen with `?save=all` (the card gold), the Rifle screen (the reticle changing).
+`?lesson=<id>` picks the string and `?t=<n>` starts it with *n* shots counted. Worth jumping to: `?lesson=u9-test&t=6` (a whole shot through the reticle), `?lesson=u1-open` (the card open), `?lesson=match` (the stage clock), `?lesson=hunt-open` (an animal, the chest bracketed), the Dope Card screen with `?save=all` (the card gold), the Rifle screen (the reticle changing).
 
 ## Out of scope for the first release
 
-Spin drift, Coriolis, aerodynamic jump, range wind; truing against real impacts; uphill and downhill shots; density-altitude drills; moving targets; reading wind from mirage and flags without a call; holding elevation in the reticle; custom drag curves; brand reticles; free-text profile names; sharing profiles; notifications; accounts or sync; printing from the native apps (decided at stage 7).
+Spin drift, Coriolis, aerodynamic jump, range wind; truing against real impacts; uphill and downhill shots; density-altitude drills; moving targets; reading wind from mirage and flags without a call; holding elevation in the reticle on steel (the Hunt holds over; the course dials); animals that move, stand quartering or are anything but broadside; custom drag curves; brand reticles; free-text profile names; sharing profiles; notifications; accounts or sync; printing from the native apps (decided at stage 7).

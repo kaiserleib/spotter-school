@@ -215,6 +215,7 @@ function grade(c: Card, flown: boolean, right: boolean, x: number, y: number): v
     impactX: x,
     impactY: y,
     hit: flown && right,
+    body: false,
     truth: sh.truth,
     said: sh.said,
   };

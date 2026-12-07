@@ -31,11 +31,15 @@ test('menus: the title leads to every screen, and each leads back', async ({ pag
   const errors = collectErrors(page);
   await page.goto('/?mute&save=mid');
   await waitForScene(page, 'TitleScene');
-  expect(await itemIds(page)).toEqual(['play', 'rifle', 'card', 'stats', 'settings']);
+  expect(await itemIds(page)).toEqual(['play', 'hunt', 'rifle', 'card', 'stats', 'settings']);
 
   await tapItem(page, 'TitleScene', 'play');
   await waitForScene(page, 'CourseScene');
   await tapItem(page, 'CourseScene', 'back');
+
+  await tapItem(page, 'TitleScene', 'hunt');
+  await waitForScene(page, 'HuntScene');
+  await tapItem(page, 'HuntScene', 'back');
 
   await tapItem(page, 'TitleScene', 'rifle');
   await waitForScene(page, 'RifleScene');

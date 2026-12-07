@@ -42,7 +42,8 @@ export const PATCH_Y = 150;
 export const PATCH_TIME = 0.4;
 /** The patch sprites are 18 px: doubled, so the award reads in the middle of the screen. */
 export const PATCH_SCALE = 2;
-export const UNIT_COUNT = 10;
+/** Units with a patch: the ten, and the Hunt (11). */
+export const UNIT_COUNT = 11;
 
 const OFF = -1;
 
@@ -130,8 +131,10 @@ function onShotLanded(w: World, s: Juice, p: GameEvents['shotLanded']): void {
     s.hitT = w.time;
     s.missT = OFF;
     // Without the fx module there is no particle pool, and the sparks are skipped.
-    // The white ramp starts at PLATE.hot.
-    fxFor(w)?.sparks(HIT_SPARKS, SCOPE_X, SCOPE_Y, -Math.PI / 2, Math.PI, RAMP.white, 70);
+    // The white ramp starts at PLATE.hot. Steel throws sparks; an animal throws nothing.
+    if (w.shot.q?.kind !== 'hunt') {
+      fxFor(w)?.sparks(HIT_SPARKS, SCOPE_X, SCOPE_Y, -Math.PI / 2, Math.PI, RAMP.white, 70);
+    }
     w.events.emit('haptic', HAPTIC_LIGHT);
     return;
   }

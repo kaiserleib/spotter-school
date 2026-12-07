@@ -46,6 +46,8 @@ function bar(kind: Question['kind'], range: number, plateW: number, plateH: numb
     wind: null,
     dim: 'h',
     zoom: 1,
+    animal: null,
+    facing: 1,
   };
 }
 
@@ -92,6 +94,8 @@ function plateQ(s: Shooter, kind: Question['kind'], id: PlateId, range: number):
     wind: null,
     dim: 'h',
     zoom: 1,
+    animal: null,
+    facing: 1,
   };
 }
 

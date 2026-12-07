@@ -57,10 +57,15 @@ export interface ShotProbe {
     wind: number;
     clockValue: number;
     clockHold: number;
+    /** A hunt shot: where the reticle has to point, from the middle of the vital zone. */
+    holdX: number;
+    holdY: number;
   };
   grade: {
     right: boolean;
     hit: boolean;
+    /** A hunt shot that struck the animal outside the vital zone. */
+    body: boolean;
     flown: boolean;
     cause: string | null;
     impactX: number;
@@ -277,11 +282,14 @@ export function shot(page: Page): Promise<ShotProbe> {
         wind: s.truth.wind,
         clockValue: s.truth.clockValue,
         clockHold: s.truth.clockHold,
+        holdX: s.truth.holdX,
+        holdY: s.truth.holdY,
       },
       grade: g
         ? {
             right: g.right,
             hit: g.hit,
+            body: g.body,
             flown: g.flown,
             cause: g.cause,
             impactX: g.impactX,
@@ -397,6 +405,30 @@ export async function aimAt(page: Page, x: number, y: number, tol = 0.02): Promi
   }
   const s = await shot(page);
   throw new Error(`aim (${s.aimX.toFixed(3)}, ${s.aimY.toFixed(3)}) never reached (${x}, ${y})`);
+}
+
+// --- The Hunt ---
+
+/** `__game.hunt()`: the animal on show and where it stands, CSS px; null when there is none. */
+export interface HuntProbe {
+  animal: string;
+  facing: number;
+  range: number;
+  /** The chest depth in the rifle's small unit, and what it subtends, mils. */
+  sizeH: number;
+  chestMils: number;
+  /** The chest line: its middle, and its length. */
+  chest: { cssX: number; cssY: number; cssLen: number };
+  /** The vital zone. */
+  vital: { cssX: number; cssY: number; cssR: number };
+  /** The ring is drawn: 'none', 'faint' or 'shown'. */
+  vitals: string;
+}
+
+export function huntProbe(page: Page): Promise<HuntProbe | null> {
+  return page.evaluate(() =>
+    (window as unknown as { __game: { hunt(): HuntProbe | null } }).__game.hunt(),
+  );
 }
 
 // --- The turrets ---
@@ -555,6 +587,11 @@ export async function answerStep(page: Page, s: ShotProbe): Promise<void> {
       await tapKey(page, 'enter');
       break;
     }
+    case 'hold':
+      // The Hunt: nothing is dialed, so the whole hold is laid with the reticle.
+      await aimAt(page, t.holdX, t.holdY);
+      await tapKey(page, 'enter');
+      break;
     default:
       throw new Error(`answerStep: no way to answer a "${step}" step yet`);
   }

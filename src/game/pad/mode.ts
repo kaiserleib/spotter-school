@@ -96,7 +96,7 @@ export function buildMode(
     if (both && kind !== 'windTyped' && kind !== 'elev') disabled.add(PAD_SIDE_CMD);
   } else {
     if (!card) disabled.add('card');
-    if (kind === 'windHold') {
+    if (kind === 'windHold' || kind === 'hold') {
       for (const d of DIGITS) disabled.add(d);
       disabled.add('dot');
       disabled.add('back');
@@ -115,7 +115,8 @@ export function buildMode(
     keys,
     disabled,
     live,
-    enterLabel: kind === 'next' ? 'NEXT' : kind === 'windHold' ? 'SEND' : 'ENTER',
+    enterLabel:
+      kind === 'next' ? 'NEXT' : kind === 'windHold' || kind === 'hold' ? 'SEND' : 'ENTER',
     sideLive: (kind === 'windTyped' || kind === 'elev') && (!turret || both),
     vertical: kind === 'elev',
     options,
@@ -148,7 +149,11 @@ export const STEP_LABELS: Readonly<Record<StepKind, string>> = {
   clockValue: 'WIND VALUE',
   clockHold: 'HOLD WHICH WAY',
   windHold: 'HOLD AND SEND',
+  hold: 'HOLD AND SEND',
 };
+
+/** The Hunt's hold, after the shot: which of its two halves the line is showing. */
+export const HOLD_LABELS = { over: 'HOLD OVER', off: 'HOLD OFF' } as const;
 
 const ANGLE_SUFFIX: Readonly<Record<AngleUnit, string>> = { mil: 'MIL', moa: 'MOA' };
 const SIDE_NAMES = ['LEFT', 'NONE', 'RIGHT'] as const;
@@ -180,6 +185,8 @@ export const entryCaret = (shot: Shot): boolean =>
 function suffixFor(w: World, step: StepKind): string {
   if (step === 'range') return w.rifle.system === 'imperial' ? 'YD' : 'M';
   if (step === 'clockValue' || step === 'clockHold' || step === 'windHold') return '';
+  // A hold being laid has no number yet; after the shot it has the one that was held.
+  if (step === 'hold' && w.shot.phase === 'ask') return '';
   return ANGLE_SUFFIX[w.rifle.scope.unit];
 }
 
@@ -202,7 +209,18 @@ function valueText(step: StepKind, a: Said | Truth, unit: AngleUnit): string {
       return CLOCK_VALUE_NAMES[a.clockValue] ?? '';
     case 'clockHold':
       return Number.isFinite(a.clockHold) ? (SIDE_NAMES[Math.sign(a.clockHold) + 1] as string) : '';
+    case 'hold': {
+      // The hold-over: what was held (`Said.aimY`) or what was needed (`Truth.holdY`).
+      const v = 'aimY' in a ? a.aimY : a.holdY;
+      return Number.isFinite(v) ? formatAngle(Math.abs(v), unit) : '';
+    }
   }
+}
+
+/** The Hunt's hold-off for the wind, as `valueText` gives the hold-over. */
+function holdOffText(a: Said | Truth, unit: AngleUnit): string {
+  const v = 'aimX' in a ? a.aimX : a.holdX;
+  return Number.isFinite(v) ? formatAngle(Math.abs(v), unit) : '';
 }
 
 const isWind = (step: StepKind): boolean => step === 'windTyped' || step === 'windHold';
@@ -213,12 +231,14 @@ function stepForCause(steps: readonly StepKind[], cause: MissCause): StepKind | 
   switch (cause) {
     case 'range':
       return has('range');
+    case 'hold':
+      return has('hold');
     case 'elev':
       // A whole shot that lands high or low was ranged wrong.
       return has('elev') ?? has('range');
     case 'wind':
     case 'windSide':
-      return has('windTyped') ?? has('windHold');
+      return has('windTyped') ?? has('windHold') ?? has('hold');
     case 'reading':
       return has('reading');
     case 'clockValue':
@@ -265,6 +285,20 @@ export function entryText(w: World, out: EntryText): EntryText {
   }
   const g = shot.phase === 'feedback' ? shot.grade : null;
   const said = g ? g.said : shot.said;
+  if (step === 'hold') {
+    // Held over, and off for the wind: the line shows the half a miss was about.
+    const off = g !== null && !g.right && (g.cause === 'wind' || g.cause === 'windSide');
+    out.label = off ? HOLD_LABELS.off : HOLD_LABELS.over;
+    out.value = off ? holdOffText(said, unit) : valueText(step, said, unit);
+    if (out.value === '') return out;
+    out.prefix = off ? sideLetter(said.aimX) : said.aimY < 0 ? 'D' : '';
+    if (g && !g.right) {
+      const t = off ? holdOffText(g.truth, unit) : valueText(step, g.truth, unit);
+      const mark = off ? sideLetter(g.truth.holdX) : g.truth.holdY < 0 ? 'D' : '';
+      out.truth = mark ? `${mark} ${t}` : t;
+    }
+    return out;
+  }
   out.value = valueText(step, said, unit);
   if (isWind(step) && out.value !== '') {
     // A typed zero still has the side that was picked; a turret sent at zero has none.

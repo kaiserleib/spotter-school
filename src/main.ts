@@ -9,6 +9,7 @@ import { SCOPE_VIEW } from './content/grading';
 import { hudLayout, setHudViewport } from './game/hud';
 import { BUBBLE_RECT, mirageView, PROMPT_STRIP, promptOnTop } from './game/mirage';
 import { padMode, turretLive } from './game/pad';
+import { createLayout, layoutScene, viewState, vitalsLook } from './game/scopeview';
 import { TURRET } from './content/turret';
 import { CanvasRenderer } from './gfx/canvasRenderer';
 import { CARD_STRIP } from './gfx/dopecard';
@@ -58,6 +59,8 @@ bindWasdNav((dx, dy) => {
 });
 
 const perf = new DebugOverlay();
+/** Scratch for the `__game.hunt()` hook. */
+const huntLayout = createLayout();
 const currentWorld = () => GameScene.current?.world ?? null;
 
 // The dev hooks contract (docs/tech-stack.md → "Dev hooks"): e2e, store screenshots
@@ -218,6 +221,38 @@ if (import.meta.env.DEV) {
         cssX: css(SCOPE_VIEW.cx, l.destX),
         cssY: css(hudLayout().pfTop + SCOPE_VIEW.cy, l.destY),
         cssPerMil: (SCOPE_VIEW.pxPerMil * zoom * l.scale) / l.dpr,
+      };
+    },
+    /**
+     * The animal of a hunt question as the scope shows it now, CSS px: its chest line (the
+     * middle, and the length, which is what the chest subtends), its vital zone, and whether
+     * the ring is drawn. null when the question on show is not a hunt shot.
+     */
+    hunt: () => {
+      const w = currentWorld();
+      const q = w?.shot.q;
+      if (!w || !q || !q.animal) return null;
+      const l = display.layout;
+      const perCss = l.scale / l.dpr;
+      const top = hudLayout().pfTop;
+      const s = layoutScene(w.shot, 0, huntLayout);
+      return {
+        animal: q.animal,
+        facing: q.facing,
+        range: q.range,
+        sizeH: q.sizeH,
+        chestMils: q.plateH,
+        chest: {
+          cssX: css(s.chestX, l.destX),
+          cssY: css(top + s.chestY, l.destY),
+          cssLen: s.chestPx * perCss,
+        },
+        vital: {
+          cssX: css(s.plateX, l.destX),
+          cssY: css(top + s.plateY, l.destY),
+          cssR: (s.plateW / 2) * perCss,
+        },
+        vitals: vitalsLook(w, viewState(w)),
       };
     },
     /** Puts `fn` on the controls (it writes `world.input` before every tick); null takes it off. */

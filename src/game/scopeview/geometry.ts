@@ -3,8 +3,10 @@
 // The scene is laid out in mils about the plate's centre (+x right, +y up), then put on
 // the playfield (logical px, +y down) by `layoutScene`: the reticle is the centre of the
 // scope and never moves, so the aim moves the world the other way.
+import { ANIMAL_IDS, type AnimalId } from '../../content/animals';
+import { ANIMAL_SHAPES } from '../../content/animalShapes';
 import { SCOPE_VIEW } from '../../content/grading';
-import { formatAngle, toUnit } from '../../optics';
+import { formatAngle, toUnit, vitalCentreX, vitalCentreY, vitalRadius } from '../../optics';
 import type { AngleUnit, Question, Shot, UnitSystem } from '../../sim/types';
 
 /** The look of the range through the glass. Angles in mils, times in seconds. */
@@ -57,7 +59,35 @@ export const SCENE = {
   shimmer: 0.02,
   shimmerBands: 4,
   shimmerBandH: 0.15,
+  /** An animal: the horizon stands this far above its withers, chest units. */
+  animalHorizon: 0.35,
 } as const;
+
+/** How far an animal's outline reaches from the middle of its chest line, chest units, facing right. */
+export interface AnimalExtent {
+  minX: number;
+  maxX: number;
+  maxY: number;
+  /** Under the hooves (negative). */
+  groundY: number;
+}
+
+const EXTENTS = new Map<AnimalId, AnimalExtent>(
+  ANIMAL_IDS.map((id) => {
+    const p = ANIMAL_SHAPES[id].body;
+    const e: AnimalExtent = { minX: 0, maxX: 0, maxY: 0.5, groundY: ANIMAL_SHAPES[id].groundY };
+    for (let i = 0; i < p.length; i += 2) {
+      e.minX = Math.min(e.minX, p[i] as number);
+      e.maxX = Math.max(e.maxX, p[i] as number);
+      e.maxY = Math.max(e.maxY, p[i + 1] as number);
+    }
+    return [id, e];
+  }),
+);
+
+export function animalExtent(id: AnimalId): AnimalExtent {
+  return EXTENTS.get(id) as AnimalExtent;
+}
 
 const MPH_PER_MS = 2.23694;
 
@@ -136,6 +166,17 @@ export interface SceneLayout {
   bermFootHalf: number;
   /** The flag pole's x. */
   flagX: number;
+  /**
+   * A hunt question: an animal stands where the plate would. `plateX`, `plateY` are then
+   * the middle of its vital zone (what the aim and the impact are measured from) and
+   * `plateW`, `plateH` the zone's diameter; `chestX`, `chestY` are the middle of its chest
+   * line and `chestPx` the length of that line: exactly what the chest subtends. There is
+   * no post and no berm: `groundY` is under its hooves.
+   */
+  animal: boolean;
+  chestX: number;
+  chestY: number;
+  chestPx: number;
 }
 
 export function createLayout(): SceneLayout {
@@ -152,6 +193,10 @@ export function createLayout(): SceneLayout {
     bermTopHalf: 0,
     bermFootHalf: 0,
     flagX: 0,
+    animal: false,
+    chestX: 0,
+    chestY: 0,
+    chestPx: 0,
   };
 }
 
@@ -162,6 +207,8 @@ export function createLayout(): SceneLayout {
 export function layoutScene(shot: Shot, kick: number, out: SceneLayout): SceneLayout {
   const q = shot.q;
   const px = imageScale(shot.zoom);
+  out.animal = false;
+  if (q && q.animal) return layoutAnimal(shot, q, q.animal, kick, px, out);
   const w = q ? q.plateW : 0;
   const h = q ? q.plateH : SCENE.emptyPlateH;
   const stand = Math.min(SCENE.standMax, Math.max(SCENE.standMin, h * SCENE.standFrac));
@@ -177,6 +224,39 @@ export function layoutScene(shot: Shot, kick: number, out: SceneLayout): SceneLa
   out.bermTopHalf = (w / 2 + SCENE.bermTop) * px;
   out.bermFootHalf = (w / 2 + SCENE.bermFoot) * px;
   out.flagX = out.plateX + Math.max(SCENE.flagSide, w / 2 + SCENE.flagClear) * px;
+  return out;
+}
+
+/** `layoutScene` for a hunt question. */
+function layoutAnimal(
+  shot: Shot,
+  q: Question,
+  id: AnimalId,
+  kick: number,
+  px: number,
+  out: SceneLayout,
+): SceneLayout {
+  // One chest unit of the outline is what the chest subtends.
+  const chest = q.plateH * px;
+  const e = animalExtent(id);
+  out.px = px;
+  out.hasPlate = true;
+  out.animal = true;
+  out.plateX = SCOPE_VIEW.cx - shot.aimX * px;
+  out.plateY = SCOPE_VIEW.cy + (shot.aimY - kick) * px;
+  out.plateW = out.plateH = 2 * vitalRadius(id) * chest;
+  out.chestX = out.plateX - vitalCentreX(id, q.facing) * chest;
+  out.chestY = out.plateY + vitalCentreY(id) * chest;
+  out.chestPx = chest;
+  out.groundY = out.chestY - ANIMAL_SHAPES[id].groundY * chest;
+  out.horizonY = out.chestY - (0.5 + SCENE.animalHorizon) * chest;
+  // No berm: open ground out to the horizon.
+  out.bermTopY = out.horizonY;
+  out.bermTopHalf = 0;
+  out.bermFootHalf = 0;
+  // The flag stands clear of whichever end of the animal is on its side.
+  const reach = (q.facing === 1 ? e.maxX : -e.minX) * chest;
+  out.flagX = out.chestX + Math.max(SCENE.flagSide * px, reach + SCENE.flagClear * px);
   return out;
 }
 
