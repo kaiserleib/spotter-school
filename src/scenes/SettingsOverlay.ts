@@ -1,4 +1,4 @@
-import { TARGET_LEVELS, targetLabel } from '../content/grading';
+import { stepTargetSize, targetSizeLabel } from '../content/grading';
 import { RUST } from '../gfx/palette';
 import type { Renderer } from '../gfx/renderer';
 import { activeRifle, getSettings, resetSave, updateSettings } from '../meta';
@@ -41,7 +41,13 @@ export interface SettingsData {
 
 /** The rows of the settings list, top to bottom. */
 export function settingsRows(inRun: boolean): string[] {
-  const rows = [...SLIDERS.map((d) => d.key as string), 'haptics', 'input', 'target', 'privacy'];
+  const rows = [
+    ...SLIDERS.map((d) => d.key as string),
+    'haptics',
+    'input',
+    'targetSize',
+    'privacy',
+  ];
   if (!inRun) rows.push('reset');
   return rows;
 }
@@ -82,7 +88,7 @@ export class SettingsOverlay extends MenuScene {
     for (const id of rows) {
       const it = this.button(id, 16, y, w - 32, 22);
       if (sliderDef(id)) it.slider = true;
-      else if (id === 'haptics' || id === 'input' || id === 'target') it.adjustable = true;
+      else if (id === 'haptics' || id === 'input' || id === 'targetSize') it.adjustable = true;
       items.push(it);
       y += ROW;
     }
@@ -105,7 +111,7 @@ export class SettingsOverlay extends MenuScene {
   protected override adjust(it: MenuItem, dx: number): void {
     const def = sliderDef(it.id);
     if (def) this.setSlider(def, stepSetting(def, getSettings()[def.key], dx));
-    else if (it.id === 'target') this.setTarget(getSettings().target + (dx > 0 ? 1 : -1));
+    else if (it.id === 'targetSize') this.stepTarget(dx, false);
     else this.toggle(it.id);
   }
 
@@ -120,18 +126,22 @@ export class SettingsOverlay extends MenuScene {
     this.setSlider(def, def.min + pips * def.step);
   }
 
-  /** Read by the string when it makes its next question: the bar on screen stays as it is. */
-  private setTarget(level: number): void {
-    const next = Math.min(TARGET_LEVELS - 1, Math.max(0, level));
-    if (next === getSettings().target) return;
-    updateSettings({ target: next });
+  /**
+   * The next size in the active rifle's scope unit. Read by the string when it makes its
+   * next question: the bar on screen stays as it is.
+   */
+  private stepTarget(dir: number, wrap: boolean): void {
+    const now = getSettings().targetSize;
+    const next = stepTargetSize(now, activeRifle().scope.unit, dir, wrap);
+    if (next === now) return;
+    updateSettings({ targetSize: next });
     sfx('ui_select');
   }
 
   private toggle(id: string): void {
-    if (id === 'target') {
-      // A tap steps through the sizes and comes round to the standard bar again.
-      this.setTarget((getSettings().target + 1) % TARGET_LEVELS);
+    if (id === 'targetSize') {
+      // A tap steps through the sizes and comes round to the smallest again.
+      this.stepTarget(1, true);
       return;
     }
     if (id === 'input') {
@@ -219,8 +229,9 @@ export class SettingsOverlay extends MenuScene {
         drawToggleRow(r, it, 'HAPTICS', s.haptics, o);
       } else if (it.id === 'input') {
         drawValueRow(r, it, 'INPUT', INPUT_NAMES[s.input], o);
-      } else if (it.id === 'target') {
-        drawValueRow(r, it, 'TARGET', targetLabel(s.target, activeRifle().scope.unit), o);
+      } else if (it.id === 'targetSize') {
+        const size = targetSizeLabel(s.targetSize, activeRifle().scope.unit);
+        drawValueRow(r, it, 'TARGET SIZE', size, o);
       } else if (it.id === 'privacy') {
         drawButton(r, it, 'PRIVACY POLICY', { ...o, tone: 'dusk' });
       } else if (it.id === 'reset') {

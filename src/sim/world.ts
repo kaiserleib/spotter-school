@@ -1,5 +1,6 @@
 import { createSolver, type Solver } from '../ballistics';
 import { lessonById, STRIKES } from '../content/course';
+import { STANDARD_TARGET_SIZE } from '../content/grading';
 import { ITEM_COUNT } from '../content/items';
 import { DEFAULT_RIFLE } from '../content/loads';
 import { EventBus, type GameEvents } from '../engine/events';
@@ -53,10 +54,10 @@ export interface World {
    */
   turrets: boolean;
   /**
-   * The TARGET setting: a level of `TARGET_SIZES`, 0 the standard gauge bar. Written like
-   * `turrets`; the lesson module reads it when it makes a question.
+   * The TARGET SIZE setting: how big a gauge bar is across, mils. Written like `turrets`;
+   * the lesson module reads it when it makes a question.
    */
-  target: number;
+  targetSize: number;
   /** The rifle this string is shot with. Read-only for the whole run. */
   rifle: Rifle;
   /** The rifle's trajectory. Read-only. */
@@ -96,8 +97,8 @@ export interface WorldOptions {
   rifle?: Rifle;
   /** Angle steps are dialed on a turret. Default false: the pad. */
   turrets?: boolean;
-  /** Gauge bars are this level of `TARGET_SIZES`. Default 0: the standard bar. */
-  target?: number;
+  /** How big a gauge bar is across, mils. Default `STANDARD_TARGET_SIZE`. */
+  targetSize?: number;
 }
 
 export const DEFAULT_SEED = 'seed';
@@ -211,7 +212,7 @@ export function createWorld(opts: WorldOptions = {}): World {
     nextId: () => ++id,
     today: opts.today ?? 0,
     turrets: opts.turrets ?? false,
-    target: opts.target ?? 0,
+    targetSize: opts.targetSize ?? STANDARD_TARGET_SIZE,
     rifle,
     solver: createSolver(rifle),
     shot: createShot(),

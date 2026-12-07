@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { createSolver, windHold } from '../../ballistics';
 import type { Solver } from '../../ballistics';
-import { GRADING, REF_WIND, TARGET_LEVELS, TARGET_SIZES, targetLabel } from '../../content/grading';
+import {
+  GRADING,
+  REF_WIND,
+  STANDARD_TARGET_SIZE,
+  TARGET_SIZES,
+  stepTargetSize,
+  targetSizeIn,
+  targetSizeLabel,
+} from '../../content/grading';
 import {
   ANGLE_BANDS,
   CALL_BANDS,
@@ -477,61 +485,99 @@ describe('fair pools for whole shots', () => {
   });
 });
 
-describe('the TARGET setting', () => {
+describe('the TARGET SIZE setting', () => {
   const hit = (q: Question, x: number, y: number): boolean =>
     plateContains(q.shape, q.plateW, q.plateH, x, y);
-  const LEVELS = Array.from({ length: TARGET_LEVELS }, (_, i) => i);
+  const UNITS = ['mil', 'moa'] as const;
+  /** Each of a unit's sizes as the setting holds it: in mils. */
+  const settings = (unit: 'mil' | 'moa'): number[] =>
+    TARGET_SIZES[unit].map((size) => toMils(size, unit));
 
-  it('has a size for every level in both units, growing, a whole number of clicks a side', () => {
-    for (const unit of ['mil', 'moa'] as const) {
+  it('has the same number of sizes in both units, growing, a whole number of clicks a side', () => {
+    expect(TARGET_SIZES.moa.length).toBe(TARGET_SIZES.mil.length);
+    for (const unit of UNITS) {
       const sizes = TARGET_SIZES[unit];
-      expect(sizes.length).toBe(TARGET_LEVELS);
-      expect(sizes[0]).toBe(0);
-      for (let i = 1; i < sizes.length; i++) {
-        expect(sizes[i]!).toBeGreaterThan(sizes[i - 1]!);
+      // The smallest is the standard dope bar: one click to each side.
+      expect(sizes[0]).toBe(2 * GRADING.dopeClicks * CLICK[unit]);
+      for (let i = 0; i < sizes.length; i++) {
+        if (i > 0) expect(sizes[i]!).toBeGreaterThan(sizes[i - 1]!);
         expect(isMultiple(sizes[i]! / 2, CLICK[unit]), `${unit} ${sizes[i]}`).toBe(true);
-        // Bigger than the standard dope bar, and still the bar's short side.
-        expect(sizes[i]!).toBeGreaterThan(2 * GRADING.dopeClicks * CLICK[unit]);
+        // Still the bar's short side.
         expect(toMils(sizes[i]!, unit)).toBeLessThan(GRADING.barLong);
       }
     }
+    expect(STANDARD_TARGET_SIZE).toBe(TARGET_SIZES.mil[0]);
   });
 
-  it("is named in the scope's unit", () => {
-    expect(targetLabel(0, 'mil')).toBe('STANDARD');
-    expect(targetLabel(0, 'moa')).toBe('STANDARD');
-    expect(targetLabel(1, 'mil')).toBe('0.4 MIL');
-    expect(targetLabel(3, 'mil')).toBe('1.0 MIL');
-    expect(targetLabel(2, 'moa')).toBe('2 MOA');
-    expect(targetLabel(99, 'mil')).toBe('STANDARD');
+  it("is kept in mils and read in the scope's unit, size for size", () => {
+    for (const unit of UNITS) {
+      const other = unit === 'mil' ? 'moa' : 'mil';
+      settings(unit).forEach((mils, i) => {
+        expect(targetSizeIn(mils, unit)).toBe(TARGET_SIZES[unit][i]);
+        // Picked on one scope, it is the size in the same place on the other.
+        expect(targetSizeIn(mils, other), `${unit} ${i}`).toBe(TARGET_SIZES[other][i]);
+      });
+    }
+    expect(targetSizeIn(STANDARD_TARGET_SIZE, 'moa')).toBe(0.5);
+    expect(targetSizeIn(0.01, 'mil')).toBe(0.2);
+    expect(targetSizeIn(50, 'moa')).toBe(3);
   });
 
-  it('never tightens a tolerance, and an unknown level is the standard bar', () => {
+  it('is named as a size', () => {
+    expect(targetSizeLabel(STANDARD_TARGET_SIZE, 'mil')).toBe('0.2 MIL');
+    expect(targetSizeLabel(STANDARD_TARGET_SIZE, 'moa')).toBe('0.5 MOA');
+    expect(targetSizeLabel(0.4, 'mil')).toBe('0.4 MIL');
+    expect(targetSizeLabel(1, 'mil')).toBe('1.0 MIL');
+    expect(targetSizeLabel(toMils(2, 'moa'), 'moa')).toBe('2 MOA');
+    expect(targetSizeLabel(0.6, 'moa')).toBe('2 MOA');
+  });
+
+  it('steps through the sizes of the scope, stopping at the ends or coming round', () => {
+    for (const unit of UNITS) {
+      const all = settings(unit);
+      const last = all.length - 1;
+      for (let i = 0; i < all.length; i++) {
+        expect(stepTargetSize(all[i]!, unit, 1)).toBe(all[Math.min(last, i + 1)]);
+        expect(stepTargetSize(all[i]!, unit, -1)).toBe(all[Math.max(0, i - 1)]);
+        expect(stepTargetSize(all[i]!, unit, 1, true)).toBe(all[(i + 1) % all.length]);
+      }
+    }
+    // A size picked on the other scope steps from its place in this one's list.
+    expect(stepTargetSize(toMils(2, 'moa'), 'mil', 1)).toBe(1);
+  });
+
+  it('never tightens a tolerance', () => {
+    expect(targetTolerance(0.1, STANDARD_TARGET_SIZE, 'mil')).toBe(0.1);
+    expect(targetTolerance(0.1, 0.6, 'mil')).toBeCloseTo(0.3, 9);
+    expect(targetTolerance(0.5, 0.6, 'mil')).toBe(0.5);
+    expect(targetTolerance(0.1, 0.6, 'moa')).toBeCloseTo(toMils(1, 'moa'), 9);
     expect(targetTolerance(0.1, 0, 'mil')).toBe(0.1);
-    expect(targetTolerance(0.1, 2, 'mil')).toBeCloseTo(0.3, 9);
-    expect(targetTolerance(0.5, 2, 'mil')).toBe(0.5);
-    expect(targetTolerance(0.1, 2, 'moa')).toBeCloseTo(toMils(1, 'moa'), 9);
-    expect(targetTolerance(0.1, 99, 'mil')).toBe(0.1);
-    expect(targetTolerance(0.1, -1, 'mil')).toBe(0.1);
   });
 
   for (const s of solvers) {
     const unit = s.rifle.scope.unit;
     const click = clickMils(s);
+    const sizes = settings(unit);
 
-    it(`level 0 is the question it always was: ${label(s)}`, () => {
-      for (const item of ITEMS) {
-        const a = questionForItem(item.id, s, createRng(`t:${item.key}`));
-        expect(questionForItem(item.id, s, createRng(`t:${item.key}`), 0)).toEqual(a);
+    it(`the standard size is the bar it always was: ${label(s)}`, () => {
+      for (const id of [...itemsOf('elev'), ...itemsOf('wind')]) {
+        const q = questionForItem(id, s, createRng('std'), STANDARD_TARGET_SIZE);
+        expect(q).toEqual(questionForItem(id, s, createRng('std')));
+        // Exactly one click to each side, with nothing added by the setting.
+        expect(Math.min(q.plateW, q.plateH)).toBe(2 * GRADING.dopeClicks * click + GRADING.eps);
+      }
+      for (const id of itemsOf('call')) {
+        const q = questionForItem(id, s, createRng('std'), STANDARD_TARGET_SIZE);
+        const truth = roundToClick(windHold(s, q.range, q.wind!.speed, q.wind!.clock), unit);
+        expect(q.plateW).toBe(2 * callTolerance(truth) + GRADING.eps);
       }
     });
 
     it(`sizes the dope and wind bars, to the click: ${label(s)}`, () => {
-      for (const level of LEVELS.slice(1)) {
-        const size = toMils(TARGET_SIZES[unit][level]!, unit);
+      for (const size of sizes.slice(1)) {
         const clicks = Math.round(size / 2 / click);
         for (const id of [...itemsOf('elev'), ...itemsOf('wind')]) {
-          const q = questionForItem(id, s, createRng('size'), level);
+          const q = questionForItem(id, s, createRng('size'), size);
           const tall = q.kind === 'dope';
           expect(tall ? q.plateH : q.plateW).toBeCloseTo(size, 5);
           expect(tall ? q.plateW : q.plateH).toBeCloseTo(GRADING.barLong, 5);
@@ -540,20 +586,19 @@ describe('the TARGET setting', () => {
           for (const sign of [-1, 1]) {
             const on = sign * clicks * click;
             const off = sign * (clicks + 1) * click;
-            expect(hit(q, tall ? 0 : on, tall ? on : 0), `${level} on`).toBe(true);
-            expect(hit(q, tall ? 0 : off, tall ? off : 0), `${level} off`).toBe(false);
+            expect(hit(q, tall ? 0 : on, tall ? on : 0), `${size} on`).toBe(true);
+            expect(hit(q, tall ? 0 : off, tall ? off : 0), `${size} off`).toBe(false);
           }
         }
       }
     });
 
     it(`a call's bar is the target or its own tolerance, whichever is wider: ${label(s)}`, () => {
-      for (const level of LEVELS) {
-        const size = toMils(TARGET_SIZES[unit][level]!, unit);
+      for (const size of sizes) {
         const rng = createRng('calls');
         for (const id of itemsOf('call'))
           for (let i = 0; i < 20; i++) {
-            const q = questionForItem(id, s, rng, level);
+            const q = questionForItem(id, s, rng, size);
             const truth = roundToClick(windHold(s, q.range, q.wind!.speed, q.wind!.clock), unit);
             expect(q.plateW).toBeCloseTo(Math.max(size, 2 * callTolerance(truth)), 5);
             expect(q.plateH).toBeCloseTo(GRADING.barLong, 5);
@@ -564,8 +609,8 @@ describe('the TARGET setting', () => {
     it(`changes nothing else: the same draws, and plates as they were: ${label(s)}`, () => {
       for (const item of ITEMS) {
         const a = questionForItem(item.id, s, createRng(`same:${item.key}`));
-        for (const level of LEVELS.slice(1)) {
-          const b = questionForItem(item.id, s, createRng(`same:${item.key}`), level);
+        for (const size of sizes.slice(1)) {
+          const b = questionForItem(item.id, s, createRng(`same:${item.key}`), size);
           if (a.shape !== 'bar') expect(b, item.key).toEqual(a);
           else {
             expect({ ...b, plateW: 0, plateH: 0 }, item.key).toEqual({

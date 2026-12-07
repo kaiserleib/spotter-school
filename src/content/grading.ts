@@ -1,4 +1,5 @@
 // Tolerances and the scope's geometry (docs/design.md → "Grading", "The screen").
+import { toMils } from '../optics';
 import type { AngleUnit } from '../sim/types';
 
 export const GRADING = {
@@ -35,22 +36,60 @@ export const GRADING = {
 } as const;
 
 /**
- * The TARGET setting (docs/design.md → "Target size"): how big a gauge bar is across its
- * graded dimension, in the scope's own unit, by level. Level 0 is the standard bar, which
- * is exactly the tolerances above; a bigger target never makes a bar smaller than that.
- * Every size is a whole number of clicks to each side, and under `barLong`.
+ * The TARGET SIZE setting (docs/design.md → "Target size"): the sizes a gauge bar can be
+ * across its graded dimension, in the scope's own unit. The first is the standard bar,
+ * which is exactly the dope tolerance above (one click to each side); Qualifications are
+ * always shot at it. Every size is a whole number of clicks to each side, and under
+ * `barLong`. The two lists answer each other in order (0.6 mil is 2 MOA's place).
  */
 export const TARGET_SIZES: Readonly<Record<AngleUnit, readonly number[]>> = {
-  mil: [0, 0.4, 0.6, 1],
-  moa: [0, 1, 2, 3],
+  mil: [0.2, 0.4, 0.6, 1],
+  moa: [0.5, 1, 2, 3],
 };
-export const TARGET_LEVELS = TARGET_SIZES.mil.length;
 
-/** A level as the Settings row says it, for a scope in `unit`: "STANDARD", "0.6 MIL", "2 MOA". */
-export function targetLabel(level: number, unit: AngleUnit): string {
-  const size = TARGET_SIZES[unit][level] ?? 0;
-  if (size <= 0) return 'STANDARD';
+/** The setting is kept in mils, whatever scope it was picked on. This is the standard bar. */
+export const STANDARD_TARGET_SIZE = TARGET_SIZES.mil[0] as number;
+/** The setting's limits, mils. */
+export const TARGET_SIZE_MIN = toMils(TARGET_SIZES.moa[0] as number, 'moa');
+export const TARGET_SIZE_MAX = TARGET_SIZES.mil[TARGET_SIZES.mil.length - 1] as number;
+
+// Which of the unit's sizes a size in mils is: the nearest by ratio, so a size picked on
+// a mil scope is the size in the same place on a MOA scope, and the reverse.
+function sizeIndex(mils: number, unit: AngleUnit): number {
+  const sizes = TARGET_SIZES[unit];
+  let best = 0;
+  let bestOff = Infinity;
+  for (let i = 0; i < sizes.length; i++) {
+    const off = Math.abs(Math.log(toMils(sizes[i] as number, unit) / mils));
+    if (off < bestOff) {
+      best = i;
+      bestOff = off;
+    }
+  }
+  return best;
+}
+
+/** The target size, in `unit`, that a setting of `mils` means on a scope in that unit. */
+export function targetSizeIn(mils: number, unit: AngleUnit): number {
+  return TARGET_SIZES[unit][sizeIndex(mils, unit)] as number;
+}
+
+/** As the Settings row says it: "0.6 MIL", "2 MOA". */
+export function targetSizeLabel(mils: number, unit: AngleUnit): string {
+  const size = targetSizeIn(mils, unit);
   return unit === 'mil' ? `${size.toFixed(1)} MIL` : `${size} MOA`;
+}
+
+/**
+ * The next size up (`dir` > 0) or down from a setting of `mils`, for a scope in `unit`, as
+ * a setting in mils. At the ends it stays, or with `wrap` comes round.
+ */
+export function stepTargetSize(mils: number, unit: AngleUnit, dir: number, wrap = false): number {
+  const sizes = TARGET_SIZES[unit];
+  const n = sizes.length;
+  const to = sizeIndex(mils, unit) + (dir > 0 ? 1 : -1);
+  const i = wrap ? (to + n) % n : Math.min(n - 1, Math.max(0, to));
+  return toMils(sizes[i] as number, unit);
 }
 
 /** The scope's circle on the playfield, logical px, and its angular scale. */
