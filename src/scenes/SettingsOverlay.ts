@@ -1,6 +1,7 @@
+import { TARGET_LEVELS, targetLabel } from '../content/grading';
 import { RUST } from '../gfx/palette';
 import type { Renderer } from '../gfx/renderer';
-import { getSettings, resetSave, updateSettings } from '../meta';
+import { activeRifle, getSettings, resetSave, updateSettings } from '../meta';
 import { openExternal, platform } from '../platform';
 import {
   BANDS_PAPER,
@@ -40,7 +41,7 @@ export interface SettingsData {
 
 /** The rows of the settings list, top to bottom. */
 export function settingsRows(inRun: boolean): string[] {
-  const rows = [...SLIDERS.map((d) => d.key as string), 'haptics', 'input', 'privacy'];
+  const rows = [...SLIDERS.map((d) => d.key as string), 'haptics', 'input', 'target', 'privacy'];
   if (!inRun) rows.push('reset');
   return rows;
 }
@@ -81,7 +82,7 @@ export class SettingsOverlay extends MenuScene {
     for (const id of rows) {
       const it = this.button(id, 16, y, w - 32, 22);
       if (sliderDef(id)) it.slider = true;
-      else if (id === 'haptics' || id === 'input') it.adjustable = true;
+      else if (id === 'haptics' || id === 'input' || id === 'target') it.adjustable = true;
       items.push(it);
       y += ROW;
     }
@@ -104,6 +105,7 @@ export class SettingsOverlay extends MenuScene {
   protected override adjust(it: MenuItem, dx: number): void {
     const def = sliderDef(it.id);
     if (def) this.setSlider(def, stepSetting(def, getSettings()[def.key], dx));
+    else if (it.id === 'target') this.setTarget(getSettings().target + (dx > 0 ? 1 : -1));
     else this.toggle(it.id);
   }
 
@@ -118,7 +120,20 @@ export class SettingsOverlay extends MenuScene {
     this.setSlider(def, def.min + pips * def.step);
   }
 
+  /** Read by the string when it makes its next question: the bar on screen stays as it is. */
+  private setTarget(level: number): void {
+    const next = Math.min(TARGET_LEVELS - 1, Math.max(0, level));
+    if (next === getSettings().target) return;
+    updateSettings({ target: next });
+    sfx('ui_select');
+  }
+
   private toggle(id: string): void {
+    if (id === 'target') {
+      // A tap steps through the sizes and comes round to the standard bar again.
+      this.setTarget((getSettings().target + 1) % TARGET_LEVELS);
+      return;
+    }
     if (id === 'input') {
       // Read by the string when it asks its next step: a question on screen keeps its keys.
       updateSettings({ input: getSettings().input === 'turrets' ? 'pad' : 'turrets' });
@@ -204,6 +219,8 @@ export class SettingsOverlay extends MenuScene {
         drawToggleRow(r, it, 'HAPTICS', s.haptics, o);
       } else if (it.id === 'input') {
         drawValueRow(r, it, 'INPUT', INPUT_NAMES[s.input], o);
+      } else if (it.id === 'target') {
+        drawValueRow(r, it, 'TARGET', targetLabel(s.target, activeRifle().scope.unit), o);
       } else if (it.id === 'privacy') {
         drawButton(r, it, 'PRIVACY POLICY', { ...o, tone: 'dusk' });
       } else if (it.id === 'reset') {

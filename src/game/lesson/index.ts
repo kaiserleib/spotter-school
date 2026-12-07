@@ -528,7 +528,7 @@ function nextQuestion(w: World, d: Director): Question | null {
       d.asked[partner] = 1;
       q = wholeQuestion(mill ? item : partner, mill ? partner : item, w.solver, w.rng);
     } else {
-      q = questionForItem(item, w.solver, w.rng);
+      q = questionForItem(item, w.solver, w.rng, w.target);
     }
   }
   d.fallback =

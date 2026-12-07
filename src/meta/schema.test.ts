@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { STAGE } from '../content/course';
+import { TARGET_LEVELS } from '../content/grading';
 import { ITEM_COUNT, ITEMS, itemByKey } from '../content/items';
 import { DEFAULT_RIFLE, FIELD_LIMITS, MAX_PROFILES } from '../content/loads';
 import { SRS } from '../content/srs';
@@ -111,6 +112,24 @@ describe('normalize', () => {
     }
     // It survives a round trip with the rest.
     const s = normalize({ settings: { input: 'turrets', sfxVolume: 0.4 } });
+    expect(normalize(JSON.parse(JSON.stringify(s))).settings).toEqual(s.settings);
+  });
+
+  it('keeps the target size, and gives anything else (and saves from before it) the standard bar', () => {
+    expect(DEFAULT_SETTINGS.target).toBe(0);
+    for (let level = 0; level < TARGET_LEVELS; level++) {
+      expect(normalize({ settings: { target: level } }).settings.target).toBe(level);
+    }
+    // An older save has no such field.
+    expect(normalize({ settings: { input: 'turrets' } }).settings.target).toBe(0);
+    expect(normalize({ settings: { target: TARGET_LEVELS } }).settings.target).toBe(
+      TARGET_LEVELS - 1,
+    );
+    expect(normalize({ settings: { target: -3 } }).settings.target).toBe(0);
+    for (const bad of [1.5, '2', true, null, NaN, Infinity, [1], {}]) {
+      expect(normalize({ settings: { target: bad } }).settings.target, String(bad)).toBe(0);
+    }
+    const s = normalize({ settings: { target: 2, input: 'turrets' } });
     expect(normalize(JSON.parse(JSON.stringify(s))).settings).toEqual(s.settings);
   });
 

@@ -112,6 +112,7 @@ export class GameScene implements Scene {
       today: this.today,
       rifle: activeRifle(),
       turrets: turretsOn(),
+      target: getSettings().target,
     });
     const w = this.game.world;
     GameScene.current = this;
@@ -290,6 +291,8 @@ export class GameScene implements Scene {
     inp.dragY = this.dragY;
     // The setting can change under a pause: the shot reads it when it asks the next step.
     game.world.turrets = turretsOn();
+    // So can this one: the next gauge bar asked is the size it says.
+    game.world.target = getSettings().target;
     // A drum left spinning does not carry into the next question.
     if (!turretLive(game.world)) spinReset(this.spin);
     inp.clicks = this.keyClicks + spinTick(this.spin);

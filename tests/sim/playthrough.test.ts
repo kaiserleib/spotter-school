@@ -7,14 +7,16 @@ import {
   REVIEW_ID,
   STAGE,
 } from '../../src/content/course';
+import { TARGET_LEVELS, TARGET_SIZES } from '../../src/content/grading';
 import { LOADS, rifleFromLoad } from '../../src/content/loads';
 import { FAIR_FALLBACK } from '../../src/game/drill';
 import { cashOut } from '../../src/game/lesson';
 import { coldBoreSpec } from '../../src/game/srs';
 import { convertRifle } from '../../src/meta';
+import { toMils } from '../../src/optics';
 import type { AngleUnit, FocalPlane, LessonSpec, Rifle, UnitSystem } from '../../src/sim/types';
 import { debugSave } from '../../src/ui/debugSaves';
-import { dopeBot, idleBot, learnerBot, SKILLS, wrongBot } from './bots';
+import { type Bot, dopeBot, idleBot, learnerBot, SKILLS, wrongBot } from './bots';
 import { MATCH_STAGES } from './course';
 import { runSim, type SimOptions, type SimRun } from './harness';
 
@@ -175,6 +177,83 @@ describe('the same strings, dialed on the turrets', () => {
     expect(learner.stats.hits).toBeGreaterThan(6);
   });
 });
+
+describe('the TARGET setting', () => {
+  // A bigger target makes the gauge bars bigger and changes nothing else about a string.
+  const STRINGS = ['u1-test', 'u7-peek', 'u8-test', 'u4-open', 'u9-open'];
+  const asks = (r: SimRun): string[] =>
+    r.events.filter((e) => e.type === 'questionAsked').map((e) => e.data);
+
+  for (const unit of UNITS) {
+    it(`${unit}: the same questions on bigger bars, cleared at every size`, () => {
+      const rifle = rifleOf(unit === 'mil' ? 0 : 1, unit, 'ffp', 'imperial');
+      for (const id of STRINGS) {
+        const standard = play(`target:${id}`, id, { rifle });
+        for (let level = 1; level < TARGET_LEVELS; level++) {
+          const size = toMils(TARGET_SIZES[unit][level]!, unit);
+          let bars = 0;
+          const run = play(`target:${id}`, id, {
+            rifle,
+            target: level,
+            onTick: (w) => {
+              const q = w.shot.q;
+              if (!q || q.shape !== 'bar') return;
+              bars++;
+              expect(Math.min(q.plateW, q.plateH)).toBeGreaterThanOrEqual(size);
+            },
+          });
+          expectClean(run, LESSONS[id] as LessonSpec, `${unit} ${id} target ${level}`);
+          expect(bars > 0, id).toBe(id !== 'u4-open' && id !== 'u9-open');
+          expect(asks(run), id).toEqual(asks(standard));
+          expect(run.stats, id).toEqual(standard.stats);
+          expect(run.memory, id).toEqual(standard.memory);
+        }
+      }
+    });
+  }
+
+  it('a turret sent two clicks high fails a Qualification on the standard bar and passes on a bigger one', () => {
+    const run = (target: number): SimRun =>
+      play('two-clicks', 'u1-test', { turrets: true, target }, twoClicksHigh());
+    const standard = run(0);
+    expect(standard.result.outcome).toBe('death');
+    expect(standard.stats.hits).toBe(0);
+    // 0.4 mil is two clicks to each side: on the edge, and the edge is a hit.
+    for (let level = 1; level < TARGET_LEVELS; level++) {
+      const big = run(level);
+      expect(big.result.outcome, `target ${level}`).toBe('victory');
+      expect(big.stats.hits, `target ${level}`).toBe(big.stats.shots);
+    }
+  });
+});
+
+/** `dopeBot` on the turrets, except that it turns two more clicks up before it sends. */
+function twoClicksHigh(): Bot {
+  const inner = dopeBot();
+  let send = false;
+  return {
+    name: 'two-clicks-high',
+    god: false,
+    start: (w) => {
+      send = false;
+      inner.start(w);
+    },
+    decide: (w) => {
+      if (send) {
+        send = false;
+        w.input.cmd = 'enter';
+        w.input.clicks = 0;
+        return;
+      }
+      inner.decide(w);
+      if (w.input.cmd === 'enter' && w.shot.phase === 'ask' && w.shot.dial) {
+        w.input.cmd = null;
+        w.input.clicks = 2;
+        send = true;
+      }
+    },
+  };
+}
 
 describe('determinism', () => {
   it('a whole string hashes the same for the same seed, and differently for another', () => {
