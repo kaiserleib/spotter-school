@@ -5,6 +5,8 @@ export * from './items';
 export * from './loads';
 export * from './mirage';
 export * from './plates';
+export * from './animals';
+export * from './animalShapes';
 export * from './reticles';
 export * from './srs';
 export * from './timing';

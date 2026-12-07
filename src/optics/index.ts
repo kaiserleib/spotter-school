@@ -6,6 +6,7 @@ import type { PatternDef } from '../content/reticles';
 import type { AngleUnit, PatternId, Scope, UnitSystem } from '../sim/types';
 
 export { plateContains, platePath } from './plate';
+export { animalContains, vitalCentreX, vitalCentreY, vitalContains, vitalRadius } from './animal';
 
 /** One minute of angle in mils. */
 export const MIL_PER_MOA = (Math.PI / 10800) * 1000;
