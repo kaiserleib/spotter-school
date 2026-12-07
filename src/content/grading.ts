@@ -1,4 +1,5 @@
 // Tolerances and the scope's geometry (docs/design.md → "Grading", "The screen").
+import type { AngleUnit } from '../sim/types';
 
 export const GRADING = {
   /** dope, windDope: within this many turret clicks of the card's value, inclusive. */
@@ -32,6 +33,25 @@ export const GRADING = {
   /** Gauge bars: the dimension that is not the tolerance, mils. */
   barLong: 1.2,
 } as const;
+
+/**
+ * The TARGET setting (docs/design.md → "Target size"): how big a gauge bar is across its
+ * graded dimension, in the scope's own unit, by level. Level 0 is the standard bar, which
+ * is exactly the tolerances above; a bigger target never makes a bar smaller than that.
+ * Every size is a whole number of clicks to each side, and under `barLong`.
+ */
+export const TARGET_SIZES: Readonly<Record<AngleUnit, readonly number[]>> = {
+  mil: [0, 0.4, 0.6, 1],
+  moa: [0, 1, 2, 3],
+};
+export const TARGET_LEVELS = TARGET_SIZES.mil.length;
+
+/** A level as the Settings row says it, for a scope in `unit`: "STANDARD", "0.6 MIL", "2 MOA". */
+export function targetLabel(level: number, unit: AngleUnit): string {
+  const size = TARGET_SIZES[unit][level] ?? 0;
+  if (size <= 0) return 'STANDARD';
+  return unit === 'mil' ? `${size.toFixed(1)} MIL` : `${size} MOA`;
+}
 
 /** The scope's circle on the playfield, logical px, and its angular scale. */
 export const SCOPE_VIEW = {

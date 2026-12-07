@@ -15,6 +15,7 @@ It is a web app first (it installs as a PWA and works offline) and is wrapped fo
 - **The calculator.** Muzzle velocity, ballistic coefficient (G1 or G7), bullet weight, sight height, zero range and the air (temperature, pressure or altitude, humidity) in; drop and 10 mph wind drift in the scope's unit and in inches or centimetres, remaining velocity, energy and time of flight out, for every range step. Imperial or metric.
 - **The dope card.** The same table, compact, on screen and printed through the browser on one sheet sized to cut out for an arm board.
 - **Your scope.** Mil or MOA, first or second focal plane, and five generic reticle patterns: mil-dot, mil hash, mil tree, MOA hash and MOA tree. The view through it is drawn at the screen's full resolution, because you measure with it.
+- **Your target size.** TARGET in Settings makes the bars you shoot at in the dope and wind drills bigger than the standard one-click bar (up to 1.0 mil or 3 MOA), so you decide how forgiving they are.
 - **Pad or turrets.** Type an elevation or a wind hold on the number pad, or turn on TURRETS in Settings and dial it: a drum in the pad's place that you swipe, a click at a time (0.1 mil or 0.25 MOA), with a click you can hear and feel.
 - **Up to three rifle profiles**, started from one of four example loads or typed from scratch.
 - **Ten units**, three strings each: your dope near and far, reading the reticle, milling the range to a plate, the wind clock, your own wind, wind calls, the whole shot, and the Match, an endless course of fire against a par time.

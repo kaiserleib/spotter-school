@@ -19,7 +19,7 @@ Wave 4  T24 integration, bots, balance
 
 Wave 5  T25 pwa, icon, readme, deploy check   ∥   T26 e2e + perf
 
-After   T27 turrets                                             (a feature added to the shipped app)
+After   T27 turrets, then T28 target size                       (features added to the shipped app)
 ```
 
 **Wave 0 was the coordinator's:** the docs, the contracts (`src/sim/types.ts`, `src/sim/world.ts`, `src/engine/events.ts`, the shapes of `src/ballistics` and `src/optics`), the hi-res layer (`src/gfx/hires.ts`), the content tables everything is built from (`src/content/`: the 84 items, the course, plates, reticle patterns, loads, tolerances, timings, XP), the palette, and a stub in every feature folder, already listed in `src/game/modules.ts`. A ticket replaces its own stub and never edits the module list, so parallel tickets don't conflict.
@@ -54,6 +54,7 @@ After   T27 turrets                                             (a feature added
 | T25 | PWA, icon, README and deploy check | T24 | done |
 | T26 | End-to-end tests and performance | T24 | done |
 | T27 | Turrets: dial elevation and windage instead of typing | T26 | done |
+| T28 | Target size: the player sets how big the gauge bars are | T27 | done |
 
 ## Rules for every ticket
 

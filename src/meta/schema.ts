@@ -1,5 +1,6 @@
 // Persistent save format. Pure data + validation; no I/O.
 import { LESSONS, MATCH_UNIT, REVIEW_ID, STAGE, UNITS } from '../content/course';
+import { TARGET_LEVELS } from '../content/grading';
 import { ITEM_COUNT, ITEMS } from '../content/items';
 import { DEFAULT_RIFLE, MAX_PROFILES } from '../content/loads';
 import { SRS } from '../content/srs';
@@ -16,6 +17,8 @@ export interface Settings {
   haptics: boolean;
   /** How angles are answered in a string: typed on the pad, or dialed on a turret. */
   input: InputStyle;
+  /** How big the gauge bars are: a level of `TARGET_SIZES`, 0 the standard bar. */
+  target: number;
 }
 
 export type InputStyle = 'pad' | 'turrets';
@@ -91,6 +94,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   sfxVolume: 0.8,
   haptics: true,
   input: 'pad',
+  target: 0,
 });
 
 /** Strings that can be finished, in course order (the Match last). */
@@ -135,6 +139,10 @@ export function normalizeSettings(v: unknown): Settings {
     haptics: typeof s.haptics === 'boolean' ? s.haptics : d.haptics,
     // Saves from before the turrets have no `input`: they stay on the pad.
     input: INPUT_STYLES.includes(s.input as InputStyle) ? (s.input as InputStyle) : d.input,
+    // Saves from before the setting have no `target`: they keep the standard bar.
+    target: Number.isInteger(s.target)
+      ? clamped(s.target, d.target, 0, TARGET_LEVELS - 1)
+      : d.target,
   };
 }
 

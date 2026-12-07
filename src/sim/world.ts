@@ -52,6 +52,11 @@ export interface World {
    * module reads it when a step is asked.
    */
   turrets: boolean;
+  /**
+   * The TARGET setting: a level of `TARGET_SIZES`, 0 the standard gauge bar. Written like
+   * `turrets`; the lesson module reads it when it makes a question.
+   */
+  target: number;
   /** The rifle this string is shot with. Read-only for the whole run. */
   rifle: Rifle;
   /** The rifle's trajectory. Read-only. */
@@ -91,6 +96,8 @@ export interface WorldOptions {
   rifle?: Rifle;
   /** Angle steps are dialed on a turret. Default false: the pad. */
   turrets?: boolean;
+  /** Gauge bars are this level of `TARGET_SIZES`. Default 0: the standard bar. */
+  target?: number;
 }
 
 export const DEFAULT_SEED = 'seed';
@@ -204,6 +211,7 @@ export function createWorld(opts: WorldOptions = {}): World {
     nextId: () => ++id,
     today: opts.today ?? 0,
     turrets: opts.turrets ?? false,
+    target: opts.target ?? 0,
     rifle,
     solver: createSolver(rifle),
     shot: createShot(),
