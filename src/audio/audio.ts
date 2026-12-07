@@ -16,6 +16,12 @@ let muted = false;
 // can't undo the other.
 let gamePaused = false;
 let hidden = false;
+/**
+ * True from the page being hidden until the next gesture after it is shown again. A mobile
+ * browser may refuse `resume()` outside a gesture when the page comes back, or (iOS) report
+ * "running" while staying silent, so the first gesture after a return wakes the context again.
+ */
+let stale = false;
 let mixer: Mixer | null = null;
 const readyListeners: (() => void)[] = [];
 
@@ -105,6 +111,7 @@ export function unlock(): void {
   }
   const { ctx } = mixer;
   if (hidden) return;
+  stale = false;
   if (ctx.state !== 'running') void ctx.resume().catch(() => {});
   // iOS only un-mutes Web Audio after a buffer has been started inside a gesture.
   const src = ctx.createBufferSource();
@@ -141,6 +148,7 @@ export function isGamePaused(): boolean {
 
 function setHidden(h: boolean): void {
   hidden = h;
+  if (h) stale = true;
   syncContext();
 }
 
@@ -167,17 +175,17 @@ let installed = false;
 /**
  * Wires the gesture unlock and page lifecycle. Listens to several gesture
  * events because iOS Safari only counts some of them (touchend, pointerup) as
- * user activation for audio; stays subscribed until the context is running.
+ * user activation for audio. It stays subscribed for the life of the page: after the
+ * page has been in the background the context often needs a gesture to start again.
  */
 export function installAudio(target: EventTarget = window): void {
   if (installed || typeof document === 'undefined') return;
   installed = true;
   const gestures = ['pointerdown', 'pointerup', 'touchend', 'keydown'];
   const onGesture = (): void => {
+    // Once it is running and the page hasn't been away, a gesture has nothing to do.
+    if (mixer?.ctx.state === 'running' && !stale) return;
     unlock();
-    if (mixer?.ctx.state === 'running') {
-      for (const g of gestures) target.removeEventListener(g, onGesture, true);
-    }
   };
   for (const g of gestures) target.addEventListener(g, onGesture, { capture: true, passive: true });
 
